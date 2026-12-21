@@ -215,3 +215,20 @@ export function openWeek({ state, start, categories, outlook }) {
     scan: r.count > 0 && { count: r.count, emojis: r.ranked.slice(0, 8).map(([id]) => cat(id).emoji), text: 'Zeit für den Wochenrückblick! Mal schnüffeln, wie deine Woche so war …' },
   });
 }
+
+/** Feiert neue Abzeichen und Level. */
+export function openCelebration({ badges, coins, level, onAll }) {
+  play({
+    title: level ? 'Neues Level!' : badges.length > 1 ? 'Neue Abzeichen!' : 'Neues Abzeichen!',
+    makePages: ({ show, say, action }) => [() => {
+      show([h('span', { class: 'muted' }, level ? `Level ${level.number}` : 'Gerade verdient'),
+        level && h('strong', { class: 'big' }, level.name),
+        badges.length > 0 && h('div', { class: 'badges' }, badges.slice(0, 6).map((b, i) => h('div', { class: 'badge new', style: delay(i, 200) }, h('i', {}, b.emoji), h('b', {}, b.name)))),
+        coins > 0 && h('p', {}, '🪙 ', counter(coins, (n) => `+${n} Münzen`, 'coins')), confetti()]);
+      const text = level ? `Wow, du bist jetzt ${level.name}! Ich bin richtig stolz auf dich.`
+        : badges.length === 1 ? `Juhu, das Abzeichen „${badges[0].name}“ gehört dir! ${badges[0].text}. Weiter so!` : `Juhu, gleich ${badges.length} Abzeichen auf einmal! Du hast das richtig gut drauf.`;
+      say(text, 'happy');
+      return action('Alle Belohnungen ansehen', onAll);
+    }],
+  });
+}

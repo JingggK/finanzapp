@@ -117,7 +117,7 @@ export function analyse(state, month, today) {
 }
 
 // ---------- Wochenrückblick ----------
-const addDays = (date, n) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10);
+export const addDays = (date, n) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10);
 const weekday = (date) => (new Date(date).getUTCDay() + 6) % 7; // Montag = 0
 
 /** Montag der Woche, die gerade besprochen wird: sonntags die laufende, sonst die letzte. */

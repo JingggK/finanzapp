@@ -17,7 +17,7 @@ export const MAX_CENTS = 99_999_999_99;
 
 /** carryFrom: ab diesem Monat wird der Rest in den Folgemonat übernommen (null = aus). */
 export const emptyState = (carryFrom = null) => ({
-  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], accounts: [], transfers: [], settings: { carryFrom },
+  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], accounts: [], transfers: [], rewards: [], settings: { carryFrom },
 });
 
 export const allCategories = (state) => [
@@ -134,20 +134,43 @@ export const accountBalance = (state, account, date) => account.offset + movemen
 /** Trägt den heutigen Stand ein. Was heute schon gebucht ist, gilt als darin enthalten. */
 export const setBalance = (state, account, cents, date) => ({ ...account, since: date, offset: cents - movements(state, account.id, date, date) });
 
-/** Echtes Geld auf allen Konten und was bis Monatsende noch dazukommt oder abgeht. */
-export function available(state, date) {
-  const coming = monthItems(state, monthOf(date)).filter((i) => i.date > date);
-  const sum = (type) => coming.filter((i) => i.type === type).reduce((n, i) => n + i.cents, 0);
-  const out = {
-    total: state.accounts.reduce((n, a) => n + accountBalance(state, a, date), 0),
-    comingIn: sum('in'), comingOut: sum('out'), reserved: state.goals.reduce((n, g) => n + goalSaved(g), 0),
-  };
-  return { ...out, left: out.total + out.comingIn - out.comingOut - out.reserved };
+/** Sieht das Konto nach Bargeld aus? Dann ist es von sich aus zum Ausgeben da. */
+export const isWallet = (a) => a.emoji === '👛' || /geldbeutel|geldb[öo]rse|portemonnaie|bargeld/i.test(a.name);
+
+/** Konten, deren Geld ausgegeben werden darf. Ist keins freigegeben, zählen alle. */
+export function spendable(state) {
+  const free = state.accounts.filter((a) => a.spend !== false);
+  return free.length ? free : state.accounts;
 }
 
-/** Voraussichtlicher Rest am Ende eines späteren Monats. */
+/**
+ * Geld zum Ausgeben bis Monatsende. Geschützte Konten und was dort ab- oder eingeht, bleiben außen vor.
+ * Sparziele werden zuerst durch das geschützte Geld gedeckt.
+ */
+export function available(state, date, everything = false) {
+  const free = everything ? state.accounts : spendable(state);
+  const limited = free.length < state.accounts.length;
+  const counts = (i) => !limited || free.some((a) => a.id === i.account);
+  const coming = monthItems(state, monthOf(date)).filter((i) => i.date > date && counts(i));
+  const sum = (type) => coming.filter((i) => i.type === type).reduce((n, i) => n + i.cents, 0);
+  const balance = (list) => list.reduce((n, a) => n + accountBalance(state, a, date), 0);
+  const total = balance(free);
+  const guarded = balance(state.accounts) - total;
+  const goals = state.goals.reduce((n, g) => n + goalSaved(g), 0);
+  const out = { total, guarded, limited, comingIn: sum('in'), comingOut: sum('out'), reserved: Math.max(0, goals - Math.max(0, guarded)) };
+  return { ...out, left: total + out.comingIn - out.comingOut - out.reserved };
+}
+
+/** Was einem Konto bis Monatsende fehlt, um die noch offenen Buchungen zu decken (0 = reicht). */
+export function shortfall(state, account, date) {
+  const end = monthItems(state, monthOf(date)).filter((i) => i.date > date && i.account === account.id)
+    .reduce((n, i) => n + signedCents(i), accountBalance(state, account, date));
+  return Math.max(0, -end);
+}
+
+/** Voraussichtlicher Rest auf allen Konten am Ende eines späteren Monats. */
 export function projected(state, month, date) {
-  let left = available(state, date).left;
+  let left = available(state, date, true).left;
   for (let m = addMonths(monthOf(date), 1); m <= month; m = addMonths(m, 1)) left += summary(state, m).rest;
   return left;
 }
@@ -309,8 +332,11 @@ export function validateState(raw, defaultCarry = null) {
   const list = (x) => { if (x !== undefined && !Array.isArray(x)) bad(); return x ?? []; };
   const accounts = list(raw.accounts).map((a) => {
     if (!isObj(a) || !newId(a.id) || !str(a.name) || !a.name || !str(a.emoji) || !Number.isSafeInteger(a.offset) || !isDate(a.since)) bad();
-    return { id: a.id, name: a.name, emoji: a.emoji, offset: a.offset, since: a.since };
+    return { id: a.id, name: a.name, emoji: a.emoji, offset: a.offset, since: a.since, spend: a.spend };
   });
+  // Ältere Daten kennen „zum Ausgeben“ nicht: Gibt es einen Geldbeutel, zählt nur er, sonst alle Konten.
+  const wallet = accounts.some(isWallet);
+  for (const a of accounts) if (typeof a.spend !== 'boolean') a.spend = wallet ? isWallet(a) : true;
   const isAccount = (x) => accounts.some((a) => a.id === x);
   const base = (e) => {
     if (!isObj(e) || !newId(e.id) || !['in', 'out'].includes(e.type) || !cents(e.cents) || !str(e.note)) bad();
@@ -353,5 +379,8 @@ export function validateState(raw, defaultCarry = null) {
   });
   if (raw.settings !== undefined && (!isObj(raw.settings) || !(raw.settings.carryFrom === null || isMonth(raw.settings.carryFrom)))) bad();
   const settings = { carryFrom: raw.settings ? raw.settings.carryFrom : defaultCarry };
-  return { version: 1, entries, recurring, budgets, custom, goals, debts, accounts, transfers, settings };
+  const seen = new Set();
+  const rewards = list(raw.rewards).filter((r) => isObj(r) && str(r.id) && Number.isInteger(r.points) && r.points >= 0 && r.points <= 1000 && isDate(r.date)
+    && !seen.has(r.id) && seen.add(r.id)).map((r) => ({ id: r.id, points: r.points, date: r.date }));
+  return { version: 1, entries, recurring, budgets, custom, goals, debts, accounts, transfers, rewards, settings };
 }

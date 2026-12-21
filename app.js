@@ -1,7 +1,8 @@
 import * as L from './logic.js';
 import { h } from './dom.js';
 import { reviewOf, reviewWeek } from './coach.js';
-import { foxHead, openAnalysis, openWeek, weekLabel } from './fox.js';
+import { BADGES, coins, LEVELS, levelOf, newRewards, RULES } from './rewards.js';
+import { foxHead, openAnalysis, openCelebration, openWeek, weekLabel } from './fox.js';
 
 const KEY = 'finanzapp.v1';
 const VIEW = document.getElementById('view');
@@ -31,15 +32,19 @@ function load() {
     return L.emptyState(thisMonth());
   }
 }
-function commit(next) {
+function commit(next, extra = []) {
+  const added = newRewards(next, today(), extra);
+  if (added.length) next = { ...next, rewards: [...next.rewards, ...added] };
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
     toast('Speichern hat nicht geklappt. Der Speicher ist voll oder gesperrt.');
     return false;
   }
+  const before = coins(state);
   state = next;
   render();
+  if (added.length) celebrate(added, before);
   return true;
 }
 
@@ -78,17 +83,19 @@ const views = {
     const money = state.accounts.length && month === thisMonth() ? L.available(state, today()) : null;
     const future = state.accounts.length && month > thisMonth();
     const left = money ? money.left : future ? L.projected(state, month, today()) : s.rest + carry;
-    const share = money ? left / Math.max(1, left + s.expenses) : left / (s.income + carry);
+    const free = money ? L.spendable(state) : [];
+    const spent = money?.limited ? items.filter((i) => i.type === 'out' && free.some((a) => a.id === i.account)).reduce((n, i) => n + i.cents, 0) : s.expenses;
+    const share = money ? left / Math.max(1, left + spent) : left / (s.income + carry);
     const days = L.daysLeft(today());
     const stat = (label, cents) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(cents)));
     return [
       h('section', { class: left < 0 ? 'card hero minus' : 'card hero' },
         h('div', { class: 'herotop' },
-          h('div', {}, h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : future ? 'Voraussichtlich übrig' : 'Noch übrig'), heroAmount(left)),
+          h('div', {}, h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : future ? 'Voraussichtlich auf allen Konten' : money?.limited ? 'Zum Ausgeben' : 'Noch übrig'), heroAmount(left)),
           !future && (money ? left > 0 : s.income + carry > 0) && ring(share)),
         month === thisMonth() && left > 0 && h('span', { class: 'daily' }, `${L.formatEuro(Math.floor(left / days))} pro Tag${days > 1 ? `, noch ${days} Tage` : ', letzter Tag'}`),
-        h('span', { class: 'muted' }, money ? [`Auf deinen Konten: ${L.formatEuro(money.total)}`, money.comingOut && `kommt noch weg: ${L.formatEuro(money.comingOut)}`,
-          money.comingIn && `kommt noch rein: ${L.formatEuro(money.comingIn)}`, money.reserved && `für Sparziele: ${L.formatEuro(money.reserved)}`].filter(Boolean).join(' · ')
+        h('span', { class: 'muted' }, money ? [`${money.limited ? free.map((a) => a.name).join(' + ') : 'Auf deinen Konten'}: ${L.formatEuro(money.total)}`, money.comingOut && `kommt noch weg: ${L.formatEuro(money.comingOut)}`,
+          money.comingIn && `kommt noch rein: ${L.formatEuro(money.comingIn)}`, money.reserved && `für Sparziele: ${L.formatEuro(money.reserved)}`, money.limited && `🔒\u00a0geschützt: ${L.formatEuro(money.guarded)}`].filter(Boolean).join(' · ')
           : future ? 'Dein heutiges Geld plus alles, was bis dahin eingetragen ist.'
             : `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
         h('div', { class: 'pair' },
@@ -96,6 +103,7 @@ const views = {
       month === thisMonth() && weekDue() && weekCard(),
       month === thisMonth() && quickCard(),
       month === thisMonth() && accountsCard(),
+      month === thisMonth() && state.rewards.length > 0 && rewardsCard(),
       backupDue() && h('section', { class: 'card notice' },
         h('p', {}, lastBackup() ? `💾 Deine letzte Sicherung ist ${L.daysBetween(lastBackup(), today())} Tage her.` : '💾 Du hast deine Daten noch nie gesichert. Sie liegen nur auf diesem Gerät.'),
         h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: exportFile }, 'Jetzt sichern'),
@@ -198,6 +206,55 @@ function addQuick(entry) {
     () => commit({ ...state, entries: state.entries.filter((e) => e.id !== entry.id) }));
 }
 
+// ---------- Belohnungen ----------
+let party = null;
+/** Abzeichen und Level feiert Fino, einzelne Münzen laufen still mit. */
+function celebrate(added, before) {
+  const badges = added.map((r) => BADGES.find((b) => `badge:${b.id}` === r.id)).filter(Boolean);
+  const from = levelOf(before);
+  const to = levelOf(coins(state));
+  if (!badges.length && to.number <= from.number) return;
+  const waiting = party !== null;
+  party = { badges: [...(party?.badges ?? []), ...badges], coins: (party?.coins ?? 0) + added.reduce((n, r) => n + r.points, 0), level: to.number > from.number ? to : party?.level ?? null };
+  if (waiting) return;
+  const start = () => {
+    // Nicht dazwischenfunken, solange noch ein Fenster offen ist oder gerade getippt wird.
+    if (document.querySelector('dialog[open]') || (document.activeElement?.id === 'quick' && document.activeElement.value)) { setTimeout(start, 800); return; }
+    const show = party;
+    party = null;
+    openCelebration({ ...show, onAll: openRewards });
+  };
+  setTimeout(start, 1200);
+}
+
+function levelBar() {
+  const points = coins(state);
+  const level = levelOf(points);
+  const share = level.next ? ((points - level.from) / (level.next - level.from)) * 100 : 100;
+  return [h('span', { class: 'barhead' }, h('b', {}, `Level ${level.number} · ${level.name}`), h('span', { class: 'num' }, `🪙\u00a0${points}`)),
+    h('span', { class: 'meter gold' }, h('i', { style: { width: `${share}%` } })),
+    h('span', { class: 'muted' }, level.next ? `Noch ${level.next - points} Münzen bis ${LEVELS[level.number][1]}` : 'Höchstes Level erreicht!')];
+}
+const rewardsCard = () => h('button', { class: 'card level', onclick: openRewards }, levelBar());
+
+function openRewards() {
+  const have = new Set(state.rewards.map((r) => r.id));
+  const got = BADGES.filter((b) => have.has(`badge:${b.id}`)).length;
+  SHEET.replaceChildren(
+    h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Deine Belohnungen'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
+    h('div', { class: 'level' }, levelBar()),
+    h('h2', {}, `Abzeichen ${got} von ${BADGES.length}`),
+    h('div', { class: 'badges' }, BADGES.map((b) => {
+      const mine = have.has(`badge:${b.id}`);
+      return h('div', { class: mine ? 'badge' : 'badge locked' }, h('i', { 'aria-hidden': 'true' }, b.emoji), h('b', {}, b.name), h('span', { class: 'muted' }, b.text), h('span', { class: 'sr' }, mine ? 'verdient' : 'noch offen'));
+    })),
+    h('h2', {}, 'So verdienst du Münzen'),
+    RULES.map(([emoji, text, points]) => h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, emoji), h('span', { class: 'grow' }, text), h('span', { class: 'num' }, `+${points}`))),
+    h('p', { class: 'muted' }, 'Die Münzen sind nur zum Spaß und kein echtes Geld. Einmal verdient, bleiben sie dir.'));
+  if (!SHEET.open) SHEET.showModal();
+  SHEET.scrollTop = 0;
+}
+
 // ---------- Wochenrückblick ----------
 const WEEK = 'finanzapp.woche';
 /** Auf der Startseite von Sonntag bis Mittwoch, bis er angesehen wurde. */
@@ -209,6 +266,7 @@ function weekCard() {
   const start = reviewWeek(today());
   return h('button', { class: 'card week', onclick: () => {
     setLocal(WEEK, start);
+    commit(state, [{ id: `review:${start}`, points: 10 }]);
     const left = state.accounts.length ? L.available(state, today()).left : L.summary(state, thisMonth()).rest + L.carryInto(state, thisMonth());
     openWeek({ state, start, categories: L.allCategories(state), outlook: { left, days: L.daysLeft(today()) } });
     render();
@@ -240,13 +298,15 @@ function accountsCard() {
   }
   const open = unassigned().length;
   return h('section', { class: 'card' },
-    h('div', { class: 'cardhead' }, h('h2', {}, 'Dein Geld'), h('b', { class: 'num' }, L.formatEuro(L.available(state, today()).total))),
+    h('div', { class: 'cardhead' }, h('h2', {}, 'Dein Geld'), h('b', { class: 'num' }, L.formatEuro(L.available(state, today(), true).total))),
     state.accounts.map((a) => {
       const next = L.monthItems(state, thisMonth()).filter((i) => i.account === a.id && i.date > today()).at(-1);
       const cents = L.accountBalance(state, a, today());
+      const missing = L.shortfall(state, a, today());
+      const locked = !L.spendable(state).includes(a);
       return h('button', { class: 'row', onclick: () => openAccount(a) },
         h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': '#ff8f45' } }, a.emoji),
-        h('span', { class: 'grow' }, h('span', {}, a.name), h('span', { class: 'muted' }, next
+        h('span', { class: 'grow' }, h('span', {}, locked ? `${a.name} 🔒` : a.name), h('span', { class: 'muted' }, missing ? `⚠️ Für die Fixkosten fehlen noch ${L.formatEuro(missing)}` : next
           ? `${dayName(next.date)}: ${next.type === 'in' ? '+' : '−'}${L.formatEuro(next.cents)} ${next.note || category(next.cat)?.name || 'Einnahme'}` : 'Diesen Monat nichts offen')),
         h('span', { class: cents < 0 ? 'num minus' : 'num' }, L.formatEuro(cents)));
     }),
@@ -257,10 +317,14 @@ function accountsCard() {
 
 function openAccount(a, preset = {}) {
   const cents = a ? L.accountBalance(state, a, today()) : 0;
+  const fresh = { name: preset.name ?? '', emoji: preset.emoji ?? '' };
+  const spend = a ? a.spend !== false : L.isWallet(fresh) || !(state.accounts.some(L.isWallet) || fresh.name);
   openSheet(a ? `${a.emoji} ${a.name}` : 'Geld eintragen', [
     field('Name', h('input', { name: 'name', maxlength: 30, autocomplete: 'off', value: a?.name ?? preset.name ?? '' })),
     field('Wie viel ist gerade drauf? (Euro)', h('input', { id: 'amount', name: 'amount', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00', value: a ? L.amountForInput(Math.abs(cents)) : '' })),
     h('fieldset', {}, h('legend', {}, 'Stand'), h('div', { class: 'chips' }, chip('sign', 'plus', cents >= 0, 'Im Plus'), chip('sign', 'minus', cents < 0, 'Im Minus'))),
+    h('fieldset', {}, h('legend', {}, 'Wofür ist das Geld da?'), h('div', { class: 'chips' },
+      chip('spend', 'yes', spend, '💸 Zum Ausgeben'), chip('spend', 'no', !spend, '🔒 Nicht anrühren'))),
     field('Emoji (optional)', h('input', { name: 'emoji', maxlength: 12, autocomplete: 'off', placeholder: '🏦', value: a?.emoji ?? preset.emoji ?? '' })),
     h('p', { class: 'muted' }, 'Trage den Stand von jetzt ein. Was heute schon abgebucht wurde, gilt als abgezogen.'),
   ], (f) => {
@@ -269,7 +333,7 @@ function openAccount(a, preset = {}) {
     if (!name) return 'Bitte gib einen Namen ein.';
     if (amount === null) return 'Bitte gib den Betrag ein, zum Beispiel 600. Auch 0 geht.';
     const signed = f.get('sign') === 'minus' ? -amount : amount;
-    const named = { ...(a ?? { id: uid() }), name, emoji: f.get('emoji').trim() || '🏦' };
+    const named = { ...(a ?? { id: uid() }), name, emoji: f.get('emoji').trim() || '🏦', spend: f.get('spend') === 'yes' };
     // Nur Name oder Emoji geändert: den laufenden Stand nicht neu festschreiben.
     const next = a && signed === cents ? named : L.setBalance(state, named, signed, today());
     if (!commit({ ...state, accounts: a ? state.accounts.map((x) => (x.id === a.id ? next : x)) : [...state.accounts, next] })) return 'Speichern hat nicht geklappt.';
@@ -662,7 +726,7 @@ function backupDue() {
   if (snoozed && L.daysBetween(snoozed, today()) < 7) return false;
   return !lastBackup() || L.daysBetween(lastBackup(), today()) >= 30;
 }
-const backupDone = () => { setLocal(BACKUP, today()); render(); };
+const backupDone = () => { setLocal(BACKUP, today()); if (!commit(state, [{ id: `backup:${thisMonth()}`, points: 0 }])) render(); };
 async function exportFile() {
   const file = new File([JSON.stringify(state, null, 2)], `finanzen-sicherung-${today()}.json`, { type: 'application/json' });
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
@@ -709,6 +773,8 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 render();
+// Belohnungen nachtragen, die seit dem letzten Öffnen dazugekommen sind.
+if (newRewards(state, today()).length) commit(state);
 
 // Lokal aus, damit Änderungen beim Entwickeln sofort sichtbar sind (Test mit ?offline).
 if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search === '?offline')) {

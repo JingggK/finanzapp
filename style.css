@@ -340,3 +340,24 @@ dialog { border-radius: 28px 28px 0 0; }
 .fx-week span { font-size: 13px; color: var(--muted); margin-top: 5px; }
 .fx-gap { height: 10px; }
 @media (max-height: 700px) { .fx-week > div { height: 128px; } }
+
+/* ---------- Belohnungen ---------- */
+.level { display: block; width: 100%; text-align: left; }
+.level > span { display: block; }
+.level > .barhead { display: flex; }
+.level > .meter { margin: 4px 0 6px; }
+.meter.gold { background: #46371c; }
+.meter.gold > i { background: linear-gradient(90deg, #ffc83d, #ffa24a); }
+dialog .level { margin-bottom: 22px; }
+.badges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 22px; }
+.badge { padding: 12px 6px; border-radius: 16px; background: #3d2f22; text-align: center; font-size: 14px; line-height: 1.25; hyphens: auto; overflow-wrap: anywhere; }
+.badge i { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 8px; border-radius: 50%; font-size: 26px; font-style: normal; background: linear-gradient(135deg, #ffd563, #ff9a45); }
+.badge b, .badge .muted { display: block; }
+.badge .muted { font-size: 12px; margin-top: 3px; }
+.badge.locked { background: var(--raised); }
+.badge.locked i { background: #443d52; filter: grayscale(1); opacity: .55; }
+.badge.locked b { color: var(--muted); }
+.fx-card .badges { margin: 12px 0; }
+.badge.new { animation: token .5s var(--delay) cubic-bezier(.2, .9, .3, 1.5) backwards; }
+.fx-card .coins { font-size: 20px; }
+.fx-card p { margin: 0; }
