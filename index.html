@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Meine Finanzen</title>
+<meta name="theme-color" content="#0e0e10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanzen">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="monthbar">
+  <button id="prev" class="icon" aria-label="Vorheriger Monat">‹</button>
+  <h1 id="title"></h1>
+  <button id="next" class="icon" aria-label="Nächster Monat">›</button>
+</header>
+<main id="view"></main>
+<nav aria-label="Bereiche">
+  <button data-tab="monat"><span aria-hidden="true">📅</span>Monat</button>
+  <button data-tab="fix"><span aria-hidden="true">🔁</span>Fixkosten</button>
+  <button id="add" aria-label="Neuer Eintrag">+</button>
+  <button data-tab="charts"><span aria-hidden="true">📊</span>Auswertung</button>
+  <button data-tab="more"><span aria-hidden="true">⚙️</span>Mehr</button>
+</nav>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
