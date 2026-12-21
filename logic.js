@@ -234,7 +234,8 @@ export function search(state, query, lastMonth) {
 
 export const TIP_NOTE = 'Trinkgeld';
 
-export const isTip = (note) => note.trim().toLowerCase().startsWith(TIP_NOTE.toLowerCase());
+/** Trinkgeld heißt „Trinkgeld …“ oder enthält das Kürzel TG als eigenes Wort. */
+export const isTip = (note) => /^\s*trinkgeld|(^|\s)tg(?=$|[\s.:,;/-])/i.test(note);
 
 const KEYWORDS = {
   essen: ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland', 'bäcker', 'döner', 'pizza', 'burger', 'restaurant', 'mensa', 'kaffee', 'café', 'cafe', 'mcdonald', 'imbiss', 'eisdiele', 'essen', 'getränke'],
@@ -271,7 +272,7 @@ export function parseQuick(text) {
   const cents = parseAmount(amount);
   if (!cents) return null;
   name = name.replace(/[\s:=-]+$/, '').slice(0, 80);
-  name = name.charAt(0).toUpperCase() + name.slice(1);
+  name = /^tg$/i.test(name) ? 'TG' : name.charAt(0).toUpperCase() + name.slice(1);
   return { name, cents, type: sign === '+' || (sign === '' && isTip(name)) ? 'in' : 'out' };
 }
 
@@ -282,6 +283,10 @@ export function quickEntry(state, text, date, id, tip = false) {
   if (tip) return { id, type: 'in', cents: q.cents, cat: null, note: !q.name || isTip(q.name) ? q.name || TIP_NOTE : `${TIP_NOTE} ${q.name}`, date };
   return { id, type: q.type, cents: q.cents, cat: q.type === 'out' ? guessCategory(state, q.name) : null, note: q.name, date };
 }
+
+/** Trinkgeld, das als Ausgabe gespeichert wurde, weil die App das Kürzel TG früher nicht kannte. */
+export const wrongTips = (state) => state.entries.filter((e) => e.type === 'out' && isTip(e.note));
+export const fixTips = (state) => ({ ...state, entries: state.entries.map((e) => (e.type === 'out' && isTip(e.note) ? { ...e, type: 'in', cat: null } : e)) });
 
 export const tipTotal = (state, month) => monthItems(state, month)
   .filter((i) => i.type === 'in' && isTip(i.note)).reduce((n, i) => n + i.cents, 0);

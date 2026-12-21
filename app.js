@@ -101,6 +101,7 @@ const views = {
         month === thisMonth() && tipHint(),
         h('div', { class: 'pair' },
           stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
+      month === thisMonth() && tipRepair(),
       month === thisMonth() && weekDue() && weekCard(),
       month === thisMonth() && quickCard(),
       month === thisMonth() && accountsCard(),
@@ -454,6 +455,20 @@ function tipLine() {
   return h('button', { type: 'button', class: 'tipline', onclick: openTips },
     h('span', {}, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`),
     h('b', {}, f.ready ? `Prognose ${roundEuro(f.month.value)} ›` : 'Prognose ›'));
+}
+
+/** Bietet an, als Ausgabe gespeichertes Trinkgeld umzustellen. */
+const KEEP = 'finanzapp.tg';
+function tipRepair() {
+  const wrong = L.wrongTips(state);
+  let kept = 0;
+  try { kept = Number(localStorage.getItem(KEEP)) || 0; } catch { /* dann wird eben gefragt */ }
+  if (wrong.length <= kept) return null;
+  const sum = L.formatEuro(wrong.reduce((n, e) => n + e.cents, 0));
+  return h('section', { class: 'card notice' },
+    h('p', {}, `💶 ${wrong.length === 1 ? 'Ein Trinkgeld-Eintrag ist' : `${wrong.length} Trinkgeld-Einträge sind`} als Ausgabe gespeichert (${sum}). Hast du das Geld bekommen?`),
+    h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: () => { const before = state.entries; if (commit(L.fixTips(state))) toast('Als Einnahme gespeichert', () => commit({ ...state, entries: before })); } }, 'Ja, umstellen'),
+      h('button', { class: 'btn', onclick: () => { setLocal(KEEP, String(wrong.length)); render(); } }, 'Nein, so lassen')));
 }
 
 /** Prognose in der Hauptkarte: steht neben dem Geld zum Ausgeben und wird nie dazugerechnet. */
