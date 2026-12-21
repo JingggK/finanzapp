@@ -17,7 +17,7 @@ export const MAX_CENTS = 99_999_999_99;
 
 /** carryFrom: ab diesem Monat wird der Rest in den Folgemonat übernommen (null = aus). */
 export const emptyState = (carryFrom = null) => ({
-  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], settings: { carryFrom },
+  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], accounts: [], transfers: [], settings: { carryFrom },
 });
 
 export const allCategories = (state) => [
@@ -62,8 +62,8 @@ export function occursIn(r, month) {
 /** Alle Buchungen eines Monats, Dauerposten eingerechnet, neueste zuerst. */
 export function monthItems(state, month) {
   const fixed = state.recurring.filter((r) => occursIn(r, month)).map((r) => ({
-    id: r.id, type: r.type, cents: r.cents, cat: r.cat, note: r.note, recurring: true,
-    date: `${month}-${pad(Math.min(Number(r.start.slice(8)), daysIn(month)))}`,
+    id: r.id, type: r.type, cents: r.cents, cat: r.cat, note: r.note, recurring: true, date: dueDate(r, month),
+    ...(r.account && { account: r.account }),
   }));
   return [...state.entries.filter((e) => monthOf(e.date) === month), ...fixed]
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -102,6 +102,63 @@ export function carryInto(state, month) {
   return state.entries.filter((e) => monthOf(e.date) >= from && monthOf(e.date) <= to).reduce((n, e) => n + signed(e), 0)
     + state.recurring.reduce((n, r) => n + signed(r) * occurrences(r, from, to), 0)
     - savedBetween(state, from, to);
+}
+
+const dueDate = (r, month) => `${month}-${pad(Math.min(Number(r.start.slice(8)), daysIn(month)))}`;
+const signedCents = (i) => (i.type === 'in' ? i.cents : -i.cents);
+
+/** Kontostand als Text -> Cent; anders als bei Ausgaben ist 0 erlaubt. */
+export const parseBalance = (text) => (/^0+([.,]0{1,2})?$/.test(String(text).replace(/[\s€]/g, '')) ? 0 : parseAmount(text));
+
+/** Summe aller Bewegungen eines Kontos seit dem Tag, an dem sein Stand eingetragen wurde. */
+function movements(state, id, since, date) {
+  let sum = 0;
+  for (const e of state.entries) if (e.account === id && e.date >= since && e.date <= date) sum += signedCents(e);
+  for (const t of state.transfers) {
+    if (t.date < since || t.date > date) continue;
+    if (t.from === id) sum -= t.cents;
+    if (t.to === id) sum += t.cents;
+  }
+  // Fixkosten vom Tag der Eingabe stecken schon im eingetragenen Stand, erst spätere zählen.
+  for (const r of state.recurring) {
+    if (r.account !== id) continue;
+    for (let m = monthOf(since); m <= monthOf(date); m = addMonths(m, 1)) {
+      const due = dueDate(r, m);
+      if (occursIn(r, m) && due > since && due <= date) sum += signedCents(r);
+    }
+  }
+  return sum;
+}
+export const accountBalance = (state, account, date) => account.offset + movements(state, account.id, account.since, date);
+
+/** Trägt den heutigen Stand ein. Was heute schon gebucht ist, gilt als darin enthalten. */
+export const setBalance = (state, account, cents, date) => ({ ...account, since: date, offset: cents - movements(state, account.id, date, date) });
+
+/** Echtes Geld auf allen Konten und was bis Monatsende noch dazukommt oder abgeht. */
+export function available(state, date) {
+  const coming = monthItems(state, monthOf(date)).filter((i) => i.date > date);
+  const sum = (type) => coming.filter((i) => i.type === type).reduce((n, i) => n + i.cents, 0);
+  const out = {
+    total: state.accounts.reduce((n, a) => n + accountBalance(state, a, date), 0),
+    comingIn: sum('in'), comingOut: sum('out'), reserved: state.goals.reduce((n, g) => n + goalSaved(g), 0),
+  };
+  return { ...out, left: out.total + out.comingIn - out.comingOut - out.reserved };
+}
+
+/** Voraussichtlicher Rest am Ende eines späteren Monats. */
+export function projected(state, month, date) {
+  let left = available(state, date).left;
+  for (let m = addMonths(monthOf(date), 1); m <= month; m = addMonths(m, 1)) left += summary(state, m).rest;
+  return left;
+}
+
+/** Entfernt ein Konto; Buchungen bleiben erhalten, nur ohne Zuordnung. */
+export function removeAccount(state, id) {
+  const free = (i) => { if (i.account !== id) return i; const { account, ...rest } = i; return rest; };
+  return {
+    ...state, accounts: state.accounts.filter((a) => a.id !== id), entries: state.entries.map(free), recurring: state.recurring.map(free),
+    transfers: state.transfers.map((t) => ({ ...t, from: t.from === id ? null : t.from, to: t.to === id ? null : t.to })).filter((t) => t.from || t.to),
+  };
 }
 
 export const goalSaved = (goal) => goal.deposits.reduce((n, d) => n + d.cents, 0);
@@ -249,10 +306,16 @@ export function validateState(raw, defaultCarry = null) {
     return { id: c.id, name: c.name, emoji: c.emoji };
   });
   const known = new Set([...CATEGORIES, ...custom].map((c) => c.id));
+  const list = (x) => { if (x !== undefined && !Array.isArray(x)) bad(); return x ?? []; };
+  const accounts = list(raw.accounts).map((a) => {
+    if (!isObj(a) || !newId(a.id) || !str(a.name) || !a.name || !str(a.emoji) || !Number.isSafeInteger(a.offset) || !isDate(a.since)) bad();
+    return { id: a.id, name: a.name, emoji: a.emoji, offset: a.offset, since: a.since };
+  });
+  const isAccount = (x) => accounts.some((a) => a.id === x);
   const base = (e) => {
     if (!isObj(e) || !newId(e.id) || !['in', 'out'].includes(e.type) || !cents(e.cents) || !str(e.note)) bad();
     if (e.type === 'out' && !known.has(e.cat)) bad();
-    return { id: e.id, type: e.type, cents: e.cents, cat: e.type === 'out' ? e.cat : null, note: e.note };
+    return { id: e.id, type: e.type, cents: e.cents, cat: e.type === 'out' ? e.cat : null, note: e.note, ...(isAccount(e.account) && { account: e.account }) };
   };
   const entries = raw.entries.map((e) => {
     const b = base(e);
@@ -271,7 +334,10 @@ export function validateState(raw, defaultCarry = null) {
     budgets[k] = v;
   }
   // Diese Felder fehlen in Sicherungen aus der ersten Version.
-  const list = (x) => { if (x !== undefined && !Array.isArray(x)) bad(); return x ?? []; };
+  const transfers = list(raw.transfers).map((t) => {
+    if (!isObj(t) || !newId(t.id) || !cents(t.cents) || !isDate(t.date)) bad();
+    return { id: t.id, from: isAccount(t.from) ? t.from : null, to: isAccount(t.to) ? t.to : null, cents: t.cents, date: t.date };
+  });
   const goals = list(raw.goals).map((g) => {
     if (!isObj(g) || !newId(g.id) || !str(g.name) || !g.name || !str(g.emoji) || !cents(g.target) || !Array.isArray(g.deposits)) bad();
     const deposits = g.deposits.map((d) => {
@@ -287,5 +353,5 @@ export function validateState(raw, defaultCarry = null) {
   });
   if (raw.settings !== undefined && (!isObj(raw.settings) || !(raw.settings.carryFrom === null || isMonth(raw.settings.carryFrom)))) bad();
   const settings = { carryFrom: raw.settings ? raw.settings.carryFrom : defaultCarry };
-  return { version: 1, entries, recurring, budgets, custom, goals, debts, settings };
+  return { version: 1, entries, recurring, budgets, custom, goals, debts, accounts, transfers, settings };
 }

@@ -316,3 +316,11 @@ dialog { border-radius: 28px 28px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Konten ---------- */
+.pay { display: flex; gap: 8px; overflow-x: auto; margin: 10px -16px 0; padding: 2px 16px; scrollbar-width: none; }
+.pay .chip { flex: none; }
+.pay .chip span { white-space: nowrap; font-size: 15px; }
+.cardhead .num { font-size: 18px; }
+.num.minus { color: #ff8b8c; }
+.card > .quick:last-child { margin-bottom: 0; }

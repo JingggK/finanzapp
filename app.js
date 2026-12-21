@@ -74,19 +74,26 @@ const views = {
     const items = L.monthItems(state, month);
     const budgets = Object.entries(state.budgets);
     const carry = L.carryInto(state, month);
-    const left = s.rest + carry;
+    const money = state.accounts.length && month === thisMonth() ? L.available(state, today()) : null;
+    const future = state.accounts.length && month > thisMonth();
+    const left = money ? money.left : future ? L.projected(state, month, today()) : s.rest + carry;
+    const share = money ? left / Math.max(1, left + s.expenses) : left / (s.income + carry);
     const days = L.daysLeft(today());
     const stat = (label, cents) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(cents)));
     return [
       h('section', { class: left < 0 ? 'card hero minus' : 'card hero' },
         h('div', { class: 'herotop' },
-          h('div', {}, h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : 'Noch übrig'), heroAmount(left)),
-          s.income + carry > 0 && ring(left / (s.income + carry))),
+          h('div', {}, h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : future ? 'Voraussichtlich übrig' : 'Noch übrig'), heroAmount(left)),
+          !future && (money ? left > 0 : s.income + carry > 0) && ring(share)),
         month === thisMonth() && left > 0 && h('span', { class: 'daily' }, `${L.formatEuro(Math.floor(left / days))} pro Tag${days > 1 ? `, noch ${days} Tage` : ', letzter Tag'}`),
-        h('span', { class: 'muted' }, `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
+        h('span', { class: 'muted' }, money ? [`Auf deinen Konten: ${L.formatEuro(money.total)}`, money.comingOut && `kommt noch weg: ${L.formatEuro(money.comingOut)}`,
+          money.comingIn && `kommt noch rein: ${L.formatEuro(money.comingIn)}`, money.reserved && `für Sparziele: ${L.formatEuro(money.reserved)}`].filter(Boolean).join(' · ')
+          : future ? 'Dein heutiges Geld plus alles, was bis dahin eingetragen ist.'
+            : `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
         h('div', { class: 'pair' },
           stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
       month === thisMonth() && quickCard(),
+      month === thisMonth() && accountsCard(),
       backupDue() && h('section', { class: 'card notice' },
         h('p', {}, lastBackup() ? `💾 Deine letzte Sicherung ist ${L.daysBetween(lastBackup(), today())} Tage her.` : '💾 Du hast deine Daten noch nie gesichert. Sie liegen nur auf diesem Gerät.'),
         h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: exportFile }, 'Jetzt sichern'),
@@ -95,7 +102,7 @@ const views = {
         budgets.map(([id, limit]) => budgetRow(category(id), s.byCategory[id] || 0, limit))),
       h('section', { class: 'card' }, h('div', { class: 'cardhead' }, h('h2', {}, 'Einträge'), h('button', { class: 'chipbtn', onclick: openSearch }, '🔍 Suchen')),
         items.length
-          ? items.flatMap((i, k) => [i.date !== items[k - 1]?.date && dayHead(i.date, items), itemRow(i, (c) => [i.note && c.name, i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · ') || 'Ohne Notiz',
+          ? items.flatMap((i, k) => [i.date !== items[k - 1]?.date && dayHead(i.date, items), itemRow(i, (c) => [i.note && c.name, accountName(i.account), i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · ') || 'Ohne Notiz',
             () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id))))])
           : h('p', { class: 'muted' }, 'Noch nichts eingetragen. Tippe unten auf +, um zu starten.')),
     ];
@@ -110,7 +117,7 @@ const views = {
         h('span', { class: 'muted' }, `Feste Einnahmen pro Monat: ${L.formatEuro(perMonth('in'))}`)),
       h('section', { class: 'card' },
         list.length
-          ? list.map((r) => itemRow(r, () => `${INTERVALS[r.interval]} · erstmals ${dayName(r.start)} ${r.start.slice(0, 4)}`, () => editRecurring(r.id)))
+          ? list.map((r) => itemRow(r, () => [INTERVALS[r.interval], accountName(r.account), `erstmals ${dayName(r.start)} ${r.start.slice(0, 4)}`].filter(Boolean).join(' · '), () => editRecurring(r.id)))
           : h('p', { class: 'muted' }, 'Lege hier Miete, Abos, Versicherungen oder dein Gehalt an. Sie erscheinen dann von selbst.'),
         h('button', { class: 'btn', onclick: () => openForm(null, true) }, 'Fixkosten hinzufügen')),
       h('section', { class: 'card' }, h('h2', {}, 'Sparziele'),
@@ -169,7 +176,7 @@ const views = {
       h('section', { class: 'card' }, h('h2', {}, 'Übertrag'),
         h('button', { class: 'row', role: 'switch', 'aria-checked': String(Boolean(state.settings.carryFrom)), onclick: () => commit({ ...state, settings: { carryFrom: state.settings.carryFrom ? null : thisMonth() } }) },
           h('span', { class: 'grow' }, h('span', {}, 'Rest in den nächsten Monat mitnehmen'),
-            h('span', { class: 'muted' }, state.settings.carryFrom ? `Zählt ab ${monthName(state.settings.carryFrom)}. Ein Minus wird auch übernommen.` : 'Jeder Monat startet bei null.')),
+            h('span', { class: 'muted' }, state.settings.carryFrom ? `Zählt ab ${monthName(state.settings.carryFrom)}. Ein Minus wird auch übernommen.${state.accounts.length ? ' Im laufenden Monat zählt dein echter Kontostand.' : ''}` : 'Jeder Monat startet bei null.')),
           h('span', { class: 'switch', 'aria-hidden': 'true' }))),
       h('section', { class: 'card' }, h('h2', {}, 'Sicherung'),
         h('p', {}, lastBackup() ? `Letzte Sicherung: ${dayName(lastBackup())} ${lastBackup().slice(0, 4)}` : 'Noch keine Sicherung gespeichert.'),
@@ -188,6 +195,97 @@ function addQuick(entry) {
     () => commit({ ...state, entries: state.entries.filter((e) => e.id !== entry.id) }));
 }
 
+// ---------- Geldbeutel und Konten ----------
+const PAY = 'finanzapp.konto';
+const accountName = (id) => { const a = state.accounts.find((x) => x.id === id); return a && `${a.emoji}\u00a0${a.name}`; };
+/** Zuletzt gewähltes Konto der Schnelleingabe. */
+function payAccount() {
+  let last = null;
+  try { last = localStorage.getItem(PAY); } catch { /* dann eben das erste */ }
+  return (state.accounts.find((a) => a.id === last) ?? state.accounts[0])?.id;
+}
+const payWith = () => (state.accounts.length ? { account: payAccount() } : {});
+const accountSelect = (name, selected, empty) => h('select', { name }, empty && h('option', { value: '' }, empty),
+  state.accounts.map((a) => h('option', { value: a.id, selected: a.id === selected }, `${a.emoji} ${a.name}`)));
+const unassigned = () => state.recurring.filter((r) => isActive(r) && !r.account);
+
+function accountsCard() {
+  const suggestions = [['👛', 'Geldbeutel'], ['🏦', 'Kreissparkasse'], ['💳', 'Revolut']].filter(([, name]) => !state.accounts.some((a) => a.name === name));
+  if (!state.accounts.length) {
+    return h('section', { class: 'card' }, h('h2', {}, 'Dein Geld'),
+      h('p', { class: 'muted' }, 'Trage ein, wie viel du gerade hast. Die App rechnet ab dann mit deinem echten Geld.'),
+      h('div', { class: 'chips' }, suggestions.map(([emoji, name]) => h('button', { class: 'chipbtn', onclick: () => openAccount(null, { emoji, name }) }, `${emoji} ${name}`)),
+        h('button', { class: 'chipbtn', onclick: () => openAccount() }, '+ Anderes')));
+  }
+  const open = unassigned().length;
+  return h('section', { class: 'card' },
+    h('div', { class: 'cardhead' }, h('h2', {}, 'Dein Geld'), h('b', { class: 'num' }, L.formatEuro(L.available(state, today()).total))),
+    state.accounts.map((a) => {
+      const next = L.monthItems(state, thisMonth()).filter((i) => i.account === a.id && i.date > today()).at(-1);
+      const cents = L.accountBalance(state, a, today());
+      return h('button', { class: 'row', onclick: () => openAccount(a) },
+        h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': '#ff8f45' } }, a.emoji),
+        h('span', { class: 'grow' }, h('span', {}, a.name), h('span', { class: 'muted' }, next
+          ? `${dayName(next.date)}: ${next.type === 'in' ? '+' : '−'}${L.formatEuro(next.cents)} ${next.note || category(next.cat)?.name || 'Einnahme'}` : 'Diesen Monat nichts offen')),
+        h('span', { class: cents < 0 ? 'num minus' : 'num' }, L.formatEuro(cents)));
+    }),
+    open > 0 && h('button', { class: 'btn', onclick: openAssign }, open === 1 ? '⚠️ 1 Fixkosten-Eintrag ohne Konto' : `⚠️ ${open} Fixkosten-Einträge ohne Konto`),
+    h('div', { class: 'quick' }, state.accounts.length > 1 && h('button', { class: 'btn', onclick: () => openTransfer() }, '⇄ Umbuchen'),
+      h('button', { class: 'btn', onclick: () => openAccount(null, suggestions.length ? { emoji: suggestions[0][0], name: suggestions[0][1] } : {}) }, '+ Konto')));
+}
+
+function openAccount(a, preset = {}) {
+  const cents = a ? L.accountBalance(state, a, today()) : 0;
+  openSheet(a ? `${a.emoji} ${a.name}` : 'Geld eintragen', [
+    field('Name', h('input', { name: 'name', maxlength: 30, autocomplete: 'off', value: a?.name ?? preset.name ?? '' })),
+    field('Wie viel ist gerade drauf? (Euro)', h('input', { id: 'amount', name: 'amount', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00', value: a ? L.amountForInput(Math.abs(cents)) : '' })),
+    h('fieldset', {}, h('legend', {}, 'Stand'), h('div', { class: 'chips' }, chip('sign', 'plus', cents >= 0, 'Im Plus'), chip('sign', 'minus', cents < 0, 'Im Minus'))),
+    field('Emoji (optional)', h('input', { name: 'emoji', maxlength: 12, autocomplete: 'off', placeholder: '🏦', value: a?.emoji ?? preset.emoji ?? '' })),
+    h('p', { class: 'muted' }, 'Trage den Stand von jetzt ein. Was heute schon abgebucht wurde, gilt als abgezogen.'),
+  ], (f) => {
+    const name = f.get('name').trim();
+    const amount = L.parseBalance(f.get('amount'));
+    if (!name) return 'Bitte gib einen Namen ein.';
+    if (amount === null) return 'Bitte gib den Betrag ein, zum Beispiel 600. Auch 0 geht.';
+    const signed = f.get('sign') === 'minus' ? -amount : amount;
+    const named = { ...(a ?? { id: uid() }), name, emoji: f.get('emoji').trim() || '🏦' };
+    // Nur Name oder Emoji geändert: den laufenden Stand nicht neu festschreiben.
+    const next = a && signed === cents ? named : L.setBalance(state, named, signed, today());
+    if (!commit({ ...state, accounts: a ? state.accounts.map((x) => (x.id === a.id ? next : x)) : [...state.accounts, next] })) return 'Speichern hat nicht geklappt.';
+    toast('Gespeichert');
+  }, a && {
+    label: 'Konto entfernen',
+    run: () => confirm(`„${a.name}“ entfernen? Deine Einträge bleiben erhalten, gehören dann aber zu keinem Konto mehr.`) && commit(L.removeAccount(state, a.id)),
+  });
+}
+
+function openTransfer() {
+  openSheet('Umbuchen', [
+    h('p', { class: 'muted' }, 'Zum Beispiel, wenn du Geld abhebst oder Revolut auflädst. Das zählt nicht als Ausgabe.'),
+    field('Von', accountSelect('from', state.accounts.find((a) => a.name !== 'Geldbeutel')?.id)),
+    field('Nach', accountSelect('to', (state.accounts.find((a) => a.name === 'Geldbeutel') ?? state.accounts[1]).id)),
+    field('Betrag in Euro', amountInput()),
+  ], (f) => {
+    const cents = L.parseAmount(f.get('amount'));
+    if (f.get('from') === f.get('to')) return 'Bitte wähle zwei verschiedene Konten.';
+    if (!cents) return AMOUNT_ERROR;
+    const t = { id: uid(), from: f.get('from'), to: f.get('to'), cents, date: today() };
+    if (!commit({ ...state, transfers: [...state.transfers, t] })) return 'Speichern hat nicht geklappt.';
+    toast(`${L.formatEuro(cents)} umgebucht`, () => commit({ ...state, transfers: state.transfers.filter((x) => x.id !== t.id) }));
+  });
+}
+
+function openAssign() {
+  const list = unassigned();
+  openSheet('Fixkosten zuordnen', [
+    h('p', { class: 'muted' }, 'Wähle, wo es abgebucht wird oder eingeht. Am jeweiligen Tag ändert sich der Kontostand dann von selbst.'),
+    list.map((r) => field(`${r.note || category(r.cat)?.name || 'Einnahme'} · ${r.type === 'in' ? '+' : '−'}${L.formatEuro(r.cents)}`, accountSelect(r.id, null, 'Noch kein Konto'))),
+  ], (f) => {
+    if (!commit({ ...state, recurring: state.recurring.map((r) => (f.get(r.id) ? { ...r, account: f.get(r.id) } : r)) })) return 'Speichern hat nicht geklappt.';
+    toast('Gespeichert');
+  });
+}
+
 function quickCard() {
   const input = h('input', {
     id: 'quick', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 100, enterkeyhint: 'done',
@@ -195,7 +293,8 @@ function quickCard() {
   });
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const save = (tip) => {
-    const entry = L.quickEntry(state, input.value, today(), uid(), tip);
+    const quick = L.quickEntry(state, input.value, today(), uid(), tip);
+    const entry = quick && { ...quick, ...payWith() };
     if (!entry) {
       error.textContent = 'Bitte mit Betrag eingeben, zum Beispiel: einkaufen -20';
       error.hidden = false;
@@ -207,11 +306,12 @@ function quickCard() {
   const often = L.frequentExpenses(state, today());
   return h('form', { class: 'card', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(false); } },
     h('h2', {}, 'Schnell eintragen'), input, error,
+    state.accounts.length > 0 && h('div', { class: 'pay', role: 'radiogroup', 'aria-label': 'Bezahlt mit' }, state.accounts.map((a) => chip('pay', a.id, a.id === payAccount(), `${a.emoji} ${a.name}`, () => setLocal(PAY, a.id)))),
     h('div', { class: 'quick' },
       h('button', { class: 'btn primary' }, 'Eintragen'),
       h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, '💶 Trinkgeld')),
     often.length > 0 && h('div', { class: 'often', role: 'group', 'aria-label': 'Häufige Ausgaben' }, often.map((o) => h('button', {
-      type: 'button', class: 'chipbtn', style: { '--tint': category(o.cat).color }, onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today() }),
+      type: 'button', class: 'chipbtn', style: { '--tint': category(o.cat).color }, onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today(), ...payWith() }),
     }, `${category(o.cat).emoji} ${o.note} ${L.formatEuro(o.cents)}`))),
     h('span', { class: 'muted' }, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`));
 }
@@ -381,6 +481,7 @@ function openForm(item, recurring = false) {
     cats,
     field('Notiz (optional)', h('input', { name: 'note', maxlength: 80, autocomplete: 'off', value: item?.note ?? '' })),
     field(item && recurring ? 'Erste Zahlung' : 'Datum', h('input', { type: 'date', name: 'date', value: item?.date ?? item?.start ?? defaultDate })),
+    state.accounts.length > 0 && field(recurring ? 'Konto (Abbuchung oder Eingang)' : 'Konto', accountSelect('account', item ? item.account : recurring ? state.recurring.at(-1)?.account : payAccount(), 'Kein Konto')),
     (!item || recurring) && field('Wiederholung', h('select', { name: 'interval' }, options)),
     item && recurring && h('p', { class: 'muted' }, 'Änderungen gelten ab diesem Monat. Frühere Monate bleiben, wie sie waren.'),
   ], (f) => {
@@ -389,7 +490,7 @@ function openForm(item, recurring = false) {
     const date = f.get('date');
     if (!L.isDate(date)) return 'Bitte wähle ein Datum.';
     const type = f.get('type');
-    const base = { type, cents, cat: type === 'out' ? f.get('cat') : null, note: f.get('note').trim() };
+    const base = { type, cents, cat: type === 'out' ? f.get('cat') : null, note: f.get('note').trim(), ...(f.get('account') && { account: f.get('account') }) };
     const interval = Number(f.get('interval') ?? 0);
     let next;
     if (interval) {
@@ -578,10 +679,13 @@ foxButton.onclick = () => openAnalysis({
   actions: { budget: (cat, cents) => openBudget(category(cat), cents), goal: (cents) => openGoal(null, cents) },
 });
 
-// Beim Zurückkehren nach einem Monatswechsel wieder den aktuellen Monat zeigen.
-let seenMonth = thisMonth();
+// Beim Zurückkehren an einem neuen Tag neu rechnen, im neuen Monat auch dorthin wechseln.
+let seenDay = today();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && thisMonth() !== seenMonth) { seenMonth = month = thisMonth(); render(); }
+  if (document.hidden || today() === seenDay) return;
+  if (L.monthOf(seenDay) !== thisMonth()) month = thisMonth();
+  seenDay = today();
+  render();
 });
 render();
 
