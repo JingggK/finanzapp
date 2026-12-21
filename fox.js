@@ -164,8 +164,8 @@ export function openAnalysis({ state, month, today, monthLabel, categories, acti
   });
 }
 
-const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+export const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+export const LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const short = (date) => `${Number(date.slice(8))}.${Number(date.slice(5, 7))}.`;
 export const weekLabel = (r) => `${short(r.start)} – ${short(r.end)}`;
 

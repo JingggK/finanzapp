@@ -234,7 +234,7 @@ export function search(state, query, lastMonth) {
 
 export const TIP_NOTE = 'Trinkgeld';
 
-const isTip = (note) => note.trim().toLowerCase().startsWith(TIP_NOTE.toLowerCase());
+export const isTip = (note) => note.trim().toLowerCase().startsWith(TIP_NOTE.toLowerCase());
 
 const KEYWORDS = {
   essen: ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland', 'bäcker', 'döner', 'pizza', 'burger', 'restaurant', 'mensa', 'kaffee', 'café', 'cafe', 'mcdonald', 'imbiss', 'eisdiele', 'essen', 'getränke'],

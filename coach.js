@@ -1,6 +1,6 @@
 // Die Analyse des Fuchses: sucht in den echten Ausgaben nach Spar-Möglichkeiten.
 // Reine Logik ohne Oberfläche. Jeder Hinweis: { kind, text, saving (Cent), ...Daten für die Grafik }.
-import { addMonths, allCategories, formatEuro, monthItems, monthOf, occursIn, summary } from './logic.js';
+import { addMonths, allCategories, daysBetween, daysLeft, formatEuro, isTip, monthItems, monthOf, occursIn, summary } from './logic.js';
 
 const EATING_OUT = ['döner', 'pizza', 'burger', 'restaurant', 'mcdonald', 'imbiss', 'kfc', 'subway', 'sushi', 'lieferando', 'essen gehen', 'pommes', 'kebab', 'café', 'cafe', 'kaffee', 'bäcker', 'eisdiele'];
 const GROCERIES = ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland'];
@@ -139,5 +139,41 @@ export function reviewOf(state, start) {
     start, end, days, total: sum(outs), count: outs.length, before: tracked && before > 0 ? before : null,
     free: days.filter((d) => d === 0).length, biggest: outs.reduce((max, e) => (!max || e.cents > max.cents ? e : max), null),
     ranked: Object.entries(byCategory).sort((a, b) => b[1] - a[1]), income: sum(within(start, end).filter((e) => e.type === 'in')),
+  };
+}
+
+// ---------- Trinkgeld-Prognose ----------
+/**
+ * Schätzt das Trinkgeld für den laufenden Monat und die nächste Woche.
+ * Grundlage sind höchstens 12 ganze Wochen; Tage ohne Trinkgeld zählen als 0 und stehen für freie Tage.
+ */
+export function tipForecast(state, today) {
+  const tips = state.entries.filter((e) => e.type === 'in' && isTip(e.note) && e.date <= today);
+  const received = sum(tips.filter((e) => monthOf(e.date) === monthOf(today)));
+  const tipDays = new Set(tips.map((e) => e.date)).size;
+  // Heute zählt erst als beobachtet, wenn schon Trinkgeld eingetragen ist.
+  const end = tips.some((e) => e.date === today) ? today : addDays(today, -1);
+  const first = tips.reduce((min, e) => (e.date < min ? e.date : min), today);
+  const span = tips.length ? daysBetween(first, end) + 1 : 0;
+  const weeks = Math.min(12, Math.floor(span / 7));
+  if (weeks < 1 || tipDays < 3) return { ready: false, received, needDays: Math.max(0, 3 - tipDays), needSpan: Math.max(0, 7 - span) };
+
+  const start = addDays(end, 1 - weeks * 7);
+  const daily = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((date) => ({ day: weekday(date), cents: sum(tips.filter((e) => e.date === date)) }));
+  const overall = daily.reduce((n, d) => n + d.cents, 0) / daily.length;
+  // Wochentage mit wenig Daten werden zum Gesamtschnitt hingezogen.
+  const expected = Array.from({ length: 7 }, (_, day) => (daily.filter((d) => d.day === day).reduce((n, d) => n + d.cents, 0) + 2 * overall) / (weeks + 2));
+  const variance = daily.reduce((n, d) => n + (d.cents - expected[d.day]) ** 2, 0) / Math.max(1, daily.length - 1);
+  const guess = (from, days, base = 0) => {
+    const mid = Array.from({ length: days }, (_, i) => expected[weekday(addDays(from, i))]).reduce((n, x) => n + x, 0);
+    const spread = 1.28 * Math.sqrt(variance * days * (1 + days / daily.length)); // etwa 8 von 10 Fällen
+    return { value: Math.round(base + mid), low: Math.round(base + Math.max(0, mid - spread)), high: Math.round(base + mid + spread) };
+  };
+  const from = addDays(end, 1);
+  const left = daysLeft(today) - (end === today ? 1 : 0);
+  const nextMonday = addDays(today, 7 - weekday(today));
+  return {
+    ready: true, received, weeks, tipDays, expected, rough: weeks < 4 || tipDays < 8,
+    month: guess(from, left, received), week: { start: nextMonday, end: addDays(nextMonday, 6), ...guess(nextMonday, 7) },
   };
 }

@@ -375,3 +375,21 @@ button.badge:disabled { opacity: .5; cursor: default; }
 .badge .fox { width: 62px; margin: 6px auto 6px; }
 .badge .price { display: block; margin-top: 5px; font-weight: 600; font-size: 13px; }
 .purse { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; margin-bottom: 18px; border-radius: 18px; color: var(--ink); background: linear-gradient(135deg, var(--g1), var(--g2)); font-size: 18px; font-weight: 700; }
+
+/* ---------- Trinkgeld-Prognose ---------- */
+.tipline { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin-bottom: -10px; padding: 0; text-align: left; font-size: 14px; color: var(--muted); }
+.tipline b { flex: none; color: var(--accent); }
+.purse.tips { display: block; font-size: 15px; font-weight: 500; }
+.purse.tips > * { display: block; }
+.purse.tips strong, .nextweek strong { display: block; font-size: 32px; line-height: 1.25; letter-spacing: -.02em; }
+.nextweek { margin: 18px 0 22px; padding: 14px 16px; border-radius: 18px; background: var(--raised); }
+.nextweek strong { font-size: 26px; }
+dialog .fx-week { margin: -14px 0 14px; }
+dialog .fx-week b { font-size: 12px; }
+.tipfox { width: 110px; margin: 10px auto 16px; }
+.tiphint { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 12px; padding: 8px 10px; border: 1.5px dashed color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 16px; text-align: left; font-size: 14px; font-weight: 600; }
+.tiphint .grow { flex: 1; min-width: 0; }
+.tiphint .grow > span { display: block; }
+.tiphint .muted { font-size: 12px; font-weight: 400; }
+.tiphint b { flex: none; font-size: 16px; }
+.tiphint + .pair { margin-top: 10px; }

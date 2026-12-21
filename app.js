@@ -1,8 +1,8 @@
 import * as L from './logic.js';
 import { h } from './dom.js';
-import { reviewOf, reviewWeek } from './coach.js';
+import { reviewOf, reviewWeek, roundEuro, tipForecast } from './coach.js';
 import { BADGES, balance, buy, coins, LEVELS, levelOf, newRewards, owns, RULES, SHOP, use } from './rewards.js';
-import { dressFox, foxHead, openAnalysis, openCelebration, openWeek, weekLabel } from './fox.js';
+import { DAYS, dressFox, foxHead, LONG, openAnalysis, openCelebration, openWeek, weekLabel } from './fox.js';
 
 const KEY = 'finanzapp.v1';
 const VIEW = document.getElementById('view');
@@ -98,6 +98,7 @@ const views = {
           money.comingIn && `kommt noch rein: ${L.formatEuro(money.comingIn)}`, money.reserved && `für Sparziele: ${L.formatEuro(money.reserved)}`, money.limited && `🔒\u00a0geschützt: ${L.formatEuro(money.guarded)}`].filter(Boolean).join(' · ')
           : future ? 'Dein heutiges Geld plus alles, was bis dahin eingetragen ist.'
             : `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
+        month === thisMonth() && tipHint(),
         h('div', { class: 'pair' },
           stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
       month === thisMonth() && weekDue() && weekCard(),
@@ -447,6 +448,52 @@ function openAssign() {
   });
 }
 
+// ---------- Trinkgeld-Prognose ----------
+function tipLine() {
+  const f = tipForecast(state, today());
+  return h('button', { type: 'button', class: 'tipline', onclick: openTips },
+    h('span', {}, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`),
+    h('b', {}, f.ready ? `Prognose ${roundEuro(f.month.value)} ›` : 'Prognose ›'));
+}
+
+/** Prognose in der Hauptkarte: steht neben dem Geld zum Ausgeben und wird nie dazugerechnet. */
+function tipHint() {
+  if (!state.entries.some((e) => e.type === 'in' && L.isTip(e.note))) return null;
+  const f = tipForecast(state, today());
+  return h('button', { class: 'tiphint', onclick: openTips }, h('span', { 'aria-hidden': 'true' }, '💶'),
+    h('span', { class: 'grow' }, h('span', {}, 'Trinkgeld nächste Woche'), h('span', { class: 'muted' }, f.ready ? 'Prognose, nicht eingerechnet' : 'Fino sammelt noch Daten')),
+    h('b', {}, f.ready ? `ca. ${roundEuro(f.week.value)} ›` : '›'));
+}
+
+function openTips() {
+  const f = tipForecast(state, today());
+  const range = (g) => (g.high - g.low < 200 ? 'Ziemlich sicher, dein Trinkgeld schwankt kaum.' : `Wahrscheinlich zwischen ${roundEuro(g.low)} und ${roundEuro(g.high)}`);
+  const short = (d) => `${Number(d.slice(8))}.${Number(d.slice(5, 7))}.`;
+  const head = h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Trinkgeld-Prognose'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×'));
+  if (!f.ready) {
+    const need = [f.needDays && `an ${f.needDays === 1 ? 'einem weiteren Tag' : `${f.needDays} weiteren Tagen`} Trinkgeld einträgst`, f.needSpan && `noch ${f.needSpan === 1 ? 'einen Tag' : `${f.needSpan} Tage`} sammelst`].filter(Boolean).join(' und ');
+    fillSheet(head, h('div', { class: 'tipfox' }, foxHead()),
+      h('p', {}, `Fino braucht noch etwas Futter. Die erste Prognose kommt, sobald du ${need}.`),
+      h('p', { class: 'muted' }, `Bisher diesen Monat: ${L.formatEuro(f.received)}. Trag dein Trinkgeld am besten an jedem Arbeitstag ein, dann lernt er auch, welche Tage gut laufen.`));
+  } else {
+    const max = Math.max(...f.expected, 1);
+    const best = f.expected.indexOf(Math.max(...f.expected));
+    const clear = f.weeks >= 3 && f.expected[best] > 1.3 * (f.expected.reduce((n, x) => n + x, 0) / 7);
+    fillSheet(head,
+      h('div', { class: 'purse tips' }, h('span', {}, `${at(thisMonth()).toLocaleDateString('de-DE', { month: 'long' })} insgesamt`), h('strong', {}, `rund ${roundEuro(f.month.value)}`), h('span', {}, range(f.month))),
+      h('div', { class: 'barrow' }, h('div', { class: 'meter gold' }, h('i', { style: { width: `${f.month.value ? Math.min(100, (f.received / f.month.value) * 100) : 0}%` } })),
+        h('span', { class: 'muted' }, `Schon bekommen: ${L.formatEuro(f.received)}`)),
+      h('div', { class: 'nextweek' }, h('span', { class: 'muted' }, `Nächste Woche, ${short(f.week.start)} – ${short(f.week.end)}`), h('strong', {}, `rund ${roundEuro(f.week.value)}`), h('span', { class: 'muted' }, range(f.week))),
+      h('h2', {}, 'Deine Wochentage'),
+      h('div', { class: 'fx-week' }, f.expected.map((c, i) => h('div', { class: clear && i === best ? 'on' : '', role: 'img', 'aria-label': `${LONG[i]}: im Schnitt ${roundEuro(c)}` },
+        h('b', {}, roundEuro(c)), h('i', { style: { height: `${(c / max) * 90}px` } }), h('span', {}, DAYS[i])))),
+      clear && h('p', {}, `🦊 Am meisten bekommst du ${LONG[best].toLowerCase()}s.`),
+      h('p', { class: 'muted' }, `${f.rough ? 'Noch eine grobe Schätzung, sie wird mit jeder Woche genauer. ' : ''}Berechnet aus ${f.tipDays} Tagen mit Trinkgeld, höchstens aus den letzten 12 Wochen. Tage ohne Eintrag gelten als frei. Die Prognose zählt nicht zu deinem Geld, erst was du wirklich einträgst.`));
+  }
+  if (!SHEET.open) SHEET.showModal();
+  SHEET.scrollTop = 0;
+}
+
 function quickCard() {
   const input = h('input', {
     id: 'quick', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 100, enterkeyhint: 'done',
@@ -474,7 +521,7 @@ function quickCard() {
     often.length > 0 && h('div', { class: 'often', role: 'group', 'aria-label': 'Häufige Ausgaben' }, often.map((o) => h('button', {
       type: 'button', class: 'chipbtn', style: { '--tint': category(o.cat).color }, onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today(), ...payWith() }),
     }, `${category(o.cat).emoji} ${o.note} ${L.formatEuro(o.cents)}`))),
-    h('span', { class: 'muted' }, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`));
+    tipLine());
 }
 
 function budgetRow(c, spent, limit) {
