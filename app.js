@@ -60,9 +60,9 @@ const INTERVALS = { 1: 'Monatlich', 3: 'Alle 3 Monate', 12: 'Jährlich' };
 const isActive = (r) => !r.to || r.to >= thisMonth();
 
 function itemRow(i, detail, onclick) {
-  const c = i.type === 'in' ? { name: 'Einnahme', emoji: '💶' } : category(i.cat);
+  const c = i.type === 'in' ? { name: 'Einnahme', emoji: '💶', color: '#0aac23' } : category(i.cat);
   return h('button', { class: 'row', onclick },
-    h('span', { class: 'emoji', 'aria-hidden': 'true' }, c.emoji),
+    h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': c.color } }, c.emoji),
     h('span', { class: 'grow' }, h('span', {}, i.note || c.name), h('span', { class: 'muted' }, detail(c))),
     h('span', { class: 'num' }, (i.type === 'in' ? '+' : '−') + L.formatEuro(i.cents)));
 }
@@ -78,24 +78,25 @@ const views = {
     const days = L.daysLeft(today());
     const stat = (label, cents) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(cents)));
     return [
-      backupDue() && h('section', { class: 'card notice' },
-        h('p', {}, lastBackup() ? `💾 Deine letzte Sicherung ist ${L.daysBetween(lastBackup(), today())} Tage her.` : '💾 Du hast deine Daten noch nie gesichert. Sie liegen nur auf diesem Gerät.'),
-        h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: exportFile }, 'Jetzt sichern'),
-          h('button', { class: 'btn', onclick: () => { setLocal(SNOOZE, today()); render(); } }, 'Später'))),
-      month === thisMonth() && quickCard(),
-      h('section', { class: 'card hero' },
-        h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : 'Noch übrig'),
-        h('strong', {}, L.formatEuro(left)),
+      h('section', { class: left < 0 ? 'card hero minus' : 'card hero' },
+        h('div', { class: 'herotop' },
+          h('div', {}, h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : 'Noch übrig'), heroAmount(left)),
+          s.income + carry > 0 && ring(left / (s.income + carry))),
         month === thisMonth() && left > 0 && h('span', { class: 'daily' }, `${L.formatEuro(Math.floor(left / days))} pro Tag${days > 1 ? `, noch ${days} Tage` : ', letzter Tag'}`),
         h('span', { class: 'muted' }, `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
         h('div', { class: 'pair' },
           stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
+      month === thisMonth() && quickCard(),
+      backupDue() && h('section', { class: 'card notice' },
+        h('p', {}, lastBackup() ? `💾 Deine letzte Sicherung ist ${L.daysBetween(lastBackup(), today())} Tage her.` : '💾 Du hast deine Daten noch nie gesichert. Sie liegen nur auf diesem Gerät.'),
+        h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: exportFile }, 'Jetzt sichern'),
+          h('button', { class: 'btn', onclick: () => { setLocal(SNOOZE, today()); render(); } }, 'Später'))),
       budgets.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Budgets'),
         budgets.map(([id, limit]) => budgetRow(category(id), s.byCategory[id] || 0, limit))),
       h('section', { class: 'card' }, h('div', { class: 'cardhead' }, h('h2', {}, 'Einträge'), h('button', { class: 'chipbtn', onclick: openSearch }, '🔍 Suchen')),
         items.length
-          ? items.map((i) => itemRow(i, (c) => [dayName(i.date), i.note && c.name, i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · '),
-            () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id)))))
+          ? items.flatMap((i, k) => [i.date !== items[k - 1]?.date && dayHead(i.date, items), itemRow(i, (c) => [i.note && c.name, i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · ') || 'Ohne Notiz',
+            () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id))))])
           : h('p', { class: 'muted' }, 'Noch nichts eingetragen. Tippe unten auf +, um zu starten.')),
     ];
   },
@@ -119,7 +120,7 @@ const views = {
         state.debts.length > 0 && h('div', { class: 'pair flat' }, [['get', 'Bekommst du'], ['owe', 'Schuldest du']].map(([kind, label]) => h('div', {},
           h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(state.debts.filter((d) => d.kind === kind).reduce((n, d) => n + d.cents, 0)))))),
         state.debts.length ? state.debts.map((d) => h('button', { class: 'row', onclick: () => openDebt(d) },
-          h('span', { class: 'emoji', 'aria-hidden': 'true' }, d.kind === 'get' ? '📥' : '📤'),
+          h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': d.kind === 'get' ? '#0aac23' : '#eb6263' } }, d.kind === 'get' ? '📥' : '📤'),
           h('span', { class: 'grow' }, h('span', {}, d.person), h('span', { class: 'muted' }, [d.kind === 'get' ? 'schuldet dir' : 'bekommt von dir', dayName(d.date), d.note].filter(Boolean).join(' · '))),
           h('span', { class: 'num' }, L.formatEuro(d.cents)))) : h('p', { class: 'muted' }, 'Merke dir, wer dir Geld schuldet oder wem du etwas schuldest. Das zählt nicht in deinen Restbetrag.'),
         h('button', { class: 'btn', onclick: () => openDebt() }, 'Schulden eintragen')),
@@ -162,7 +163,7 @@ const views = {
       h('section', { class: 'card' }, h('h2', {}, 'Budgets und Kategorien'),
         h('p', { class: 'muted' }, 'Tippe auf eine Kategorie, um ein Monatsbudget festzulegen.'),
         L.allCategories(state).map((c) => h('button', { class: 'row', onclick: () => openBudget(c) },
-          h('span', { class: 'emoji', 'aria-hidden': 'true' }, c.emoji), h('span', { class: 'grow' }, c.name),
+          h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': c.color } }, c.emoji), h('span', { class: 'grow' }, c.name),
           h('span', { class: 'num muted' }, state.budgets[c.id] ? L.formatEuro(state.budgets[c.id]) : 'Kein Budget'))),
         h('button', { class: 'btn', onclick: openCategory }, 'Eigene Kategorie anlegen')),
       h('section', { class: 'card' }, h('h2', {}, 'Übertrag'),
@@ -210,7 +211,7 @@ function quickCard() {
       h('button', { class: 'btn primary' }, 'Eintragen'),
       h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, '💶 Trinkgeld')),
     often.length > 0 && h('div', { class: 'often', role: 'group', 'aria-label': 'Häufige Ausgaben' }, often.map((o) => h('button', {
-      type: 'button', class: 'chipbtn', onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today() }),
+      type: 'button', class: 'chipbtn', style: { '--tint': category(o.cat).color }, onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today() }),
     }, `${category(o.cat).emoji} ${o.note} ${L.formatEuro(o.cents)}`))),
     h('span', { class: 'muted' }, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`));
 }
@@ -227,6 +228,46 @@ function budgetRow(c, spent, limit) {
       h('span', { class: 'num muted' }, `${L.formatEuro(spent)} / ${L.formatEuro(limit)}`)),
     h('div', { class: `meter ${status}` }, h('i', { style: { width: `${Math.min(100, (spent / limit) * 100)}%` } })),
     h('span', { class: 'muted' }, text));
+}
+
+/** Tagesüberschrift mit der Summe der Ausgaben dieses Tages. */
+function dayHead(date, items) {
+  const outs = items.filter((i) => i.date === date && i.type === 'out');
+  const ago = L.daysBetween(date, today());
+  return h('div', { class: 'day' }, h('span', {}, ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : dayName(date)), outs.length > 1 && h('span', {}, `−${L.formatEuro(outs.reduce((n, i) => n + i.cents, 0))}`));
+}
+
+/** Anteil, der von den Einnahmen noch übrig ist. */
+function ring(share) {
+  const percent = Math.round(Math.min(1, Math.max(0, share)) * 100);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 84 84');
+  for (const cls of percent > 0 ? ['', 'value'] : ['']) {
+    const c = document.createElementNS(NS, 'circle');
+    for (const [k, v] of Object.entries({ cx: 42, cy: 42, r: 36, pathLength: 100, class: cls })) c.setAttribute(k, v);
+    c.style.setProperty('--off', 100 - percent);
+    svg.append(c);
+  }
+  return h('div', { class: 'ring', role: 'img', 'aria-label': `${percent} Prozent deiner Einnahmen sind übrig` }, svg, h('span', { 'aria-hidden': 'true' }, h('b', {}, `${percent} %`), 'übrig'));
+}
+
+/** Der Restbetrag läuft sichtbar vom alten zum neuen Wert. */
+let shownLeft = null;
+function heroAmount(cents) {
+  const el = h('strong', {}, L.formatEuro(cents));
+  const from = shownLeft?.month === month ? shownLeft.cents : cents;
+  shownLeft = { month, cents };
+  if (from !== cents && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const start = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, Math.max(0, (t - start) / 600));
+      el.textContent = L.formatEuro(p === 1 ? cents : Math.round(from + (cents - from) * (1 - (1 - p) ** 3)));
+      if (p < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  return el;
 }
 
 function categoryBars(byCategory, total, empty) {
@@ -269,13 +310,14 @@ function goalRow(g) {
   const saved = L.goalSaved(g);
   const percent = Math.floor((saved / g.target) * 100);
   return h('button', { class: 'row', onclick: () => openDeposit(g) },
-    h('span', { class: 'emoji', 'aria-hidden': 'true' }, g.emoji),
+    h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': '#00a888' } }, g.emoji),
     h('span', { class: 'grow' },
       h('span', { class: 'barhead' }, h('span', {}, g.name), h('span', { class: 'num' }, `${percent} %`)),
       h('span', { class: 'meter' }, h('i', { style: { width: `${Math.min(100, percent)}%` } })),
       h('span', { class: 'muted' }, saved >= g.target ? `🎉 Geschafft! ${L.formatEuro(saved)} gespart` : `${L.formatEuro(saved)} von ${L.formatEuro(g.target)}`)));
 }
 
+let lastPlace = '';
 function render() {
   const scoped = tab === 'monat' || tab === 'charts';
   document.getElementById('title').textContent = scoped ? (tab === 'charts' && yearView ? month.slice(0, 4) : monthName(month)) : { fix: 'Planen', more: 'Mehr' }[tab];
@@ -284,6 +326,10 @@ function render() {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   document.getElementById('fox-button').hidden = !scoped || (tab === 'charts' && yearView);
+  // Nur beim Wechsel der Ansicht animieren, nicht bei jedem Speichern.
+  const place = [tab, month, yearView].join();
+  VIEW.classList.toggle('enter', place !== lastPlace);
+  lastPlace = place;
   VIEW.replaceChildren(...views[tab]().filter(Boolean));
 }
 

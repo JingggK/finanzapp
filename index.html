@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Meine Finanzen</title>
-<meta name="theme-color" content="#0e0e10">
+<meta name="theme-color" content="#14111a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Finanzen">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,11 +22,11 @@
 </header>
 <main id="view"></main>
 <nav aria-label="Bereiche">
-  <button data-tab="monat"><span aria-hidden="true">📅</span>Monat</button>
-  <button data-tab="fix"><span aria-hidden="true">🎯</span>Planen</button>
+  <button data-tab="monat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20v-6h5v6"/></svg>Monat</button>
+  <button data-tab="fix"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/><circle cx="12" cy="12" r=".8"/></svg>Planen</button>
   <button id="add" aria-label="Neuer Eintrag">+</button>
-  <button data-tab="charts"><span aria-hidden="true">📊</span>Auswertung</button>
-  <button data-tab="more"><span aria-hidden="true">⚙️</span>Mehr</button>
+  <button data-tab="charts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Auswertung</button>
+  <button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>Mehr</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <dialog id="analysis" aria-labelledby="analysis-title"></dialog>
