@@ -23,13 +23,45 @@
 <main id="view"></main>
 <nav aria-label="Bereiche">
   <button data-tab="monat"><span aria-hidden="true">📅</span>Monat</button>
-  <button data-tab="fix"><span aria-hidden="true">🔁</span>Fixkosten</button>
+  <button data-tab="fix"><span aria-hidden="true">🎯</span>Planen</button>
   <button id="add" aria-label="Neuer Eintrag">+</button>
   <button data-tab="charts"><span aria-hidden="true">📊</span>Auswertung</button>
   <button data-tab="more"><span aria-hidden="true">⚙️</span>Mehr</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<dialog id="analysis" aria-labelledby="analysis-title"></dialog>
+<button id="fox-button" aria-label="Ausgaben von Fuchs Fino analysieren lassen"></button>
 <div id="toast" role="status"></div>
+<template id="fox">
+  <svg class="fox" viewBox="0 0 220 230" aria-hidden="true">
+    <g class="fox-tail">
+      <path d="M140 205c44 6 78-22 74-66-3-32-26-50-34-66 2 26-14 38-28 58-14 21-20 50-12 74z" fill="#e8702a"/>
+      <path d="M180 73c-1 14-6 24-13 34 8 6 14 3 20 8 5-5 12-3 18-2-6-15-19-27-25-40z" fill="#fff3e4"/>
+    </g>
+    <g class="fox-body">
+      <path d="M110 118c-34 0-54 40-54 74 0 22 16 30 54 30s54-8 54-30c0-34-20-74-54-74z" fill="#f07f35"/>
+      <path d="M110 136c-18 0-28 26-28 52 0 20 10 30 28 30s28-10 28-30c0-26-10-52-28-52z" fill="#fff3e4"/>
+      <ellipse cx="88" cy="217" rx="18" ry="9" fill="#4a2a20"/>
+      <ellipse cx="132" cy="217" rx="18" ry="9" fill="#4a2a20"/>
+      <path d="M76 138c10 9 58 9 68 0l3 10c-14 11-60 11-74 0z" fill="#338ced"/>
+      <circle cx="110" cy="156" r="8" fill="#ffc83d"/>
+      <path d="M113 152.500a4.500 4.500 0 1 0 0 7M105 154.800h5M105 157.500h5" fill="none" stroke="#8a5a00" stroke-width="1.400" stroke-linecap="round"/>
+    </g>
+    <g class="fox-head">
+      <g class="fox-ear-l"><path d="M44 66C38 38 42 16 50 8c16 6 34 22 42 40z" fill="#f07f35"/><path d="M50 8c-4 5-7 13-7 24l20-14C58 13 53 9 50 8z" fill="#4a2a20"/><path d="M54 56c-3-12-2-22 1-30 9 5 17 13 22 22z" fill="#ffb88a"/></g>
+      <g class="fox-ear-r"><path d="M176 66c6-28 2-50-6-58-16 6-34 22-42 40z" fill="#f07f35"/><path d="M170 8c4 5 7 13 7 24l-20-14c5-5 10-9 13-10z" fill="#4a2a20"/><path d="M166 56c3-12 2-22-1-30-9 5-17 13-22 22z" fill="#ffb88a"/></g>
+      <path d="M110 36c-40 0-68 24-74 58 14 22 44 48 74 48s60-26 74-48c-6-34-34-58-74-58z" fill="#f07f35"/>
+      <path d="M36 94c14 22 44 48 74 48s60-26 74-48c-22-8-42-2-54 14-8 10-12 12-20 12s-12-2-20-12c-12-16-32-22-54-14z" fill="#fff3e4"/>
+      <g class="fox-eyes" fill="#2a1a16"><ellipse cx="80" cy="84" rx="8" ry="10"/><ellipse cx="140" cy="84" rx="8" ry="10"/><g fill="#fff"><circle cx="83" cy="80" r="3"/><circle cx="143" cy="80" r="3"/></g></g>
+      <g class="fox-brows" fill="none" stroke="#b9511a" stroke-width="4" stroke-linecap="round"><path d="M70 66q9-6 18-2"/><path d="M150 66q-9-6-18-2"/></g>
+      <ellipse class="fox-mouth" cx="110" cy="127" rx="7" ry="5" fill="#7c2d2d"/>
+      <path d="M98 121q6 5 12 0q6 5 12 0" fill="none" stroke="#4a2a20" stroke-width="2.500" stroke-linecap="round"/>
+      <path d="M100 107q10-6 20 0c0 7-6 12-10 12s-10-5-10-12z" fill="#2a1a16"/>
+      <ellipse cx="106" cy="108" rx="3" ry="1.600" fill="#fff" opacity=".6"/>
+    </g>
+    <g class="fox-lens"><path d="M158 178l14 22" stroke="#8a5a3a" stroke-width="9" stroke-linecap="round"/><circle cx="146" cy="160" r="21" fill="#cfe6ff" fill-opacity=".45" stroke="#d9dde3" stroke-width="6"/><path d="M134 154q4-9 13-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>
+  </svg>
+</template>
 <script type="module" src="app.js"></script>
 </body>
 </html>

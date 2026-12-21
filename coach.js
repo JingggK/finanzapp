@@ -1,0 +1,117 @@
+// Die Analyse des Fuchses: sucht in den echten Ausgaben nach Spar-Möglichkeiten.
+// Reine Logik ohne Oberfläche. Jeder Hinweis: { kind, text, saving (Cent), ...Daten für die Grafik }.
+import { addMonths, allCategories, formatEuro, monthItems, monthOf, occursIn, summary } from './logic.js';
+
+const EATING_OUT = ['döner', 'pizza', 'burger', 'restaurant', 'mcdonald', 'imbiss', 'kfc', 'subway', 'sushi', 'lieferando', 'essen gehen', 'pommes', 'kebab', 'café', 'cafe', 'kaffee', 'bäcker', 'eisdiele'];
+const GROCERIES = ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland'];
+const NECESSARY = ['wohnen', 'gesundheit', 'transport'];
+const has = (words, note) => words.some((w) => note.toLowerCase().includes(w));
+const sum = (list) => list.reduce((n, e) => n + e.cents, 0);
+export const roundEuro = (cents) => `${Math.round(cents / 100).toLocaleString('de-DE')}\u00a0€`;
+const times = (n) => (n === 1 ? 'einmal' : `${n}\u00a0Mal`);
+
+export function analyse(state, month, today) {
+  const cats = Object.fromEntries(allCategories(state).map((c) => [c.id, c]));
+  const running = month === monthOf(today);
+  // Läuft der Monat noch, wird nur mit denselben Tagen der Vormonate verglichen.
+  const lastDay = running ? today.slice(8) : '31';
+  const variable = (m) => state.entries.filter((e) => e.type === 'out' && monthOf(e.date) === m && e.date.slice(8) <= lastDay);
+  const now = variable(month);
+  const total = summary(state, month);
+
+  // Vergleichsmonate: höchstens drei, nur vollständig erfasste.
+  const first = state.entries.reduce((min, e) => (e.type === 'out' && e.date < min ? e.date : min), '9999-12-31');
+  const firstFull = Number(first.slice(8)) <= 5 ? monthOf(first) : addMonths(monthOf(first), 1);
+  const past = [1, 2, 3].map((n) => addMonths(month, -n)).filter((m) => m >= firstFull).map(variable).filter((l) => l.length);
+  const usual = (cat) => (past.length ? Math.round(sum(past.flat().filter((e) => e.cat === cat)) / past.length) : null);
+
+  const subs = monthItems(state, month).filter((i) => i.recurring && i.type === 'out' && i.cat === 'abos');
+  const activeSubs = state.recurring.filter((r) => r.type === 'out' && r.cat === 'abos' && (occursIn(r, month) || (r.interval > 1 && !r.to && monthOf(r.start) <= month)));
+  if (now.length < 5 && activeSubs.length < 2) return { enough: false, count: now.length, tips: [], potential: 0 };
+
+  const tips = [];
+  const claimed = {};
+  const claim = (cat, cents) => { claimed[cat] = (claimed[cat] || 0) + cents; };
+
+  const ranked = Object.entries(total.byCategory).sort((a, b) => b[1] - a[1]);
+  if (ranked.length) {
+    const [cat, cents] = ranked[0];
+    tips.push({
+      kind: 'top', saving: 0, rows: ranked.slice(0, 4).map(([id, n]) => ({ ...cats[id], cents: n })),
+      text: `Ich hab alles durchgeschnüffelt! Am meisten geht für ${cats[cat].name} weg: ${formatEuro(cents)}. Das sind ${Math.round((cents / total.expenses) * 100)}\u00a0% deiner Ausgaben.`,
+    });
+  }
+
+  const habit = (list, emoji, title, text) => {
+    const skip = Math.max(1, Math.round(list.length / 3));
+    const saving = Math.round((sum(list) / list.length) * skip);
+    for (const e of list) claim(e.cat, saving / list.length);
+    return { kind: 'habit', emoji, title, count: list.length, skip, total: sum(list), saving, text: text(list.length, skip, saving) };
+  };
+  const eating = now.filter((e) => e.cat === 'essen' && has(EATING_OUT, e.note) && !has(GROCERIES, e.note));
+  if (eating.length >= 3) {
+    tips.push(habit(eating, '🍔', 'Essen unterwegs', (n, skip, save) => `Also, diesen Monat warst du oft essen: ${n}\u00a0Mal für zusammen ${formatEuro(sum(eating))}. Das kann man sparen! Koch ${times(skip)} selbst, dann bleiben dir rund ${roundEuro(save)}.`));
+  }
+  const groups = new Map();
+  for (const e of now) {
+    if (!e.note || eating.includes(e) || has(GROCERIES, e.note) || NECESSARY.includes(e.cat)) continue;
+    const key = e.note.toLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), e]);
+  }
+  [...groups.values()].filter((g) => g.length >= 3).sort((a, b) => sum(b) - sum(a)).slice(0, 2).forEach((g) => {
+    tips.push(habit(g, cats[g[0].cat].emoji, g[0].note, (n, skip, save) => `„${g[0].note}“ steht ziemlich oft auf deiner Liste: ${n}\u00a0Mal, zusammen ${formatEuro(sum(g))}. Lass es ${times(skip)} aus und du hast rund ${roundEuro(save)} mehr.`));
+  });
+
+  const byCat = [];
+  for (const [cat, spent] of ranked) {
+    const limit = state.budgets[cat];
+    const c = cats[cat];
+    const mine = sum(now.filter((e) => e.cat === cat));
+    const normal = usual(cat);
+    const more = normal === null ? 0 : mine - normal;
+    if (limit && spent > limit) {
+      byCat.push({
+        kind: 'budget', cat, title: c.name, emoji: c.emoji, spent, limit, saving: Math.max(0, spent - limit - (claimed[cat] || 0)), size: spent - limit,
+        text: `Oh oh, dein Budget für ${c.name} ist gesprengt! Du liegst ${formatEuro(spent - limit)} drüber. Schau, was davon wirklich sein musste.`,
+      });
+    } else if (normal >= 500 && more >= 1500 && more >= normal * 0.2 && more - (claimed[cat] || 0) >= 1000) {
+      // Nur mit echtem Vergleichswert, und nicht für Geld, das oben schon Thema war.
+      byCat.push({
+        kind: 'more', cat, title: c.name, emoji: c.emoji, now: mine, usual: normal, saving: Math.max(0, more - (claimed[cat] || 0)), size: more,
+        text: `Bei ${c.name} bist du gerade großzügig: ${formatEuro(more)} mehr als sonst${running ? ' um diese Zeit' : ''}. Mit einem Budget behalte ich das für dich im Auge.`,
+      });
+    }
+  }
+  tips.push(...byCat.sort((a, b) => b.size - a.size).slice(0, 2));
+
+  if (activeSubs.length >= 2) {
+    const yearly = activeSubs.reduce((n, r) => n + (r.cents * 12) / r.interval, 0);
+    const list = [...activeSubs].sort((a, b) => b.cents / b.interval - a.cents / a.interval);
+    tips.push({
+      kind: 'subs', saving: 0, yearly, rows: list.slice(0, 5).map((r) => ({ name: r.note || 'Ohne Namen', cents: Math.round(r.cents / r.interval) })),
+      text: `Deine ${activeSubs.length} Abos und Versicherungen kosten im Jahr ${roundEuro(yearly)}! Nutzt du wirklich alle? Jedes, das du kündigst, spart dir jeden Monat Geld.`,
+    });
+  }
+  const small = now.filter((e) => e.cents < 1000);
+  if (small.length >= 8) {
+    tips.push({ kind: 'small', saving: 0, count: small.length, total: sum(small), text: `Kleinvieh macht auch Mist: ${small.length} Ausgaben unter 10\u00a0€ ergeben zusammen ${formatEuro(sum(small))}. Einzeln merkt man das kaum.` });
+  }
+  const fixed = sum(monthItems(state, month).filter((i) => i.recurring && i.type === 'out'));
+  if (total.income > 0 && fixed / total.income > 0.5) {
+    tips.push({ kind: 'share', saving: 0, percent: Math.round((fixed / total.income) * 100), text: `Deine Fixkosten fressen ${Math.round((fixed / total.income) * 100)}\u00a0% deiner Einnahmen. Ein Preisvergleich bei Strom, Handy oder Versicherung kann sich lohnen.` });
+  }
+
+  const better = Object.keys(cats).map((cat) => ({ cat, normal: usual(cat), mine: sum(now.filter((e) => e.cat === cat)) }))
+    .filter((x) => x.normal !== null && x.normal - x.mine >= 1000 && x.normal - x.mine >= x.normal * 0.15)
+    .sort((a, b) => (b.normal - b.mine) - (a.normal - a.mine))[0];
+  const shown = tips.slice(0, 7);
+  if (better) {
+    const c = cats[better.cat];
+    shown.push({
+      kind: 'less', cat: better.cat, title: c.name, emoji: c.emoji, now: better.mine, usual: better.normal, saving: 0,
+      text: `Und jetzt ein Lob! Bei ${c.name} hast du ${formatEuro(better.normal - better.mine)} weniger ausgegeben als sonst${running ? ' um diese Zeit' : ''}. Pfote drauf!`,
+    });
+  }
+  const potential = Math.round(sum(shown.map((t) => ({ cents: t.saving }))));
+  return { enough: true, count: now.length + subs.length, tips: shown, potential };
+}

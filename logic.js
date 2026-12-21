@@ -15,7 +15,10 @@ export const CATEGORIES = [
 const CUSTOM_COLOR = '#8a8a8a';
 export const MAX_CENTS = 99_999_999_99;
 
-export const emptyState = () => ({ version: 1, entries: [], recurring: [], budgets: {}, custom: [] });
+/** carryFrom: ab diesem Monat wird der Rest in den Folgemonat übernommen (null = aus). */
+export const emptyState = (carryFrom = null) => ({
+  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], settings: { carryFrom },
+});
 
 export const allCategories = (state) => [
   ...CATEGORIES,
@@ -30,6 +33,9 @@ export const addMonths = (m, n) => {
   const i = monthIndex(m) + n;
   return `${String(Math.floor(i / 12)).padStart(4, '0')}-${pad((i % 12) + 1)}`;
 };
+/** Verbleibende Tage im Monat, heute eingeschlossen. */
+export const daysLeft = (date) => daysIn(monthOf(date)) - Number(date.slice(8)) + 1;
+export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 const daysIn = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 
 /** "1.234,56", "12,5", "12.50" oder "1.234" -> Cent; null bei ungültiger Eingabe. */
@@ -64,7 +70,7 @@ export function monthItems(state, month) {
 }
 
 export function summary(state, month) {
-  const out = { income: 0, expenses: 0, rest: 0, byCategory: {} };
+  const out = { income: 0, expenses: 0, saved: savedBetween(state, month, month), rest: 0, byCategory: {} };
   for (const i of monthItems(state, month)) {
     if (i.type === 'in') out.income += i.cents;
     else {
@@ -72,8 +78,78 @@ export function summary(state, month) {
       out.byCategory[i.cat] = (out.byCategory[i.cat] || 0) + i.cents;
     }
   }
-  out.rest = out.income - out.expenses;
+  out.rest = out.income - out.expenses - out.saved;
   return out;
+}
+
+/** Wie oft fällt der Dauerposten zwischen zwei Monaten (einschließlich) an? */
+export function occurrences(r, from, to) {
+  const start = monthIndex(monthOf(r.start));
+  const lo = Math.max(start, monthIndex(from), r.from ? monthIndex(r.from) : -Infinity);
+  const hi = Math.min(monthIndex(to), r.to ? monthIndex(r.to) : Infinity);
+  return Math.max(0, Math.floor((hi - start) / r.interval) - Math.ceil((lo - start) / r.interval) + 1);
+}
+
+const savedBetween = (state, from, to) => state.goals.flatMap((g) => g.deposits)
+  .filter((d) => monthOf(d.date) >= from && monthOf(d.date) <= to).reduce((n, d) => n + d.cents, 0);
+
+/** Was aus den Vormonaten übrig ist (oder fehlt). */
+export function carryInto(state, month) {
+  const from = state.settings.carryFrom;
+  if (!from || month <= from) return 0;
+  const to = addMonths(month, -1);
+  const signed = (i) => (i.type === 'in' ? i.cents : -i.cents);
+  return state.entries.filter((e) => monthOf(e.date) >= from && monthOf(e.date) <= to).reduce((n, e) => n + signed(e), 0)
+    + state.recurring.reduce((n, r) => n + signed(r) * occurrences(r, from, to), 0)
+    - savedBetween(state, from, to);
+}
+
+export const goalSaved = (goal) => goal.deposits.reduce((n, d) => n + d.cents, 0);
+
+/** Jahreswerte; Monate nach `lastMonth` zählen noch nicht. */
+export function yearSummary(state, year, lastMonth) {
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const month = `${year}-${pad(i + 1)}`;
+    return { month, ...(month <= lastMonth ? summary(state, month) : { income: 0, expenses: 0, saved: 0, rest: 0, byCategory: {} }) };
+  });
+  const total = { income: 0, expenses: 0, saved: 0, rest: 0, byCategory: {} };
+  for (const m of months) {
+    for (const k of ['income', 'expenses', 'saved', 'rest']) total[k] += m[k];
+    for (const [c, n] of Object.entries(m.byCategory)) total.byCategory[c] = (total.byCategory[c] || 0) + n;
+  }
+  return { months, total, active: months.filter((m) => m.expenses > 0).length };
+}
+
+/** Häufige Ausgaben der letzten 90 Tage mit dem zuletzt bezahlten Betrag. */
+export function frequentExpenses(state, date, max = 4) {
+  const groups = new Map();
+  for (const e of state.entries) {
+    const age = daysBetween(e.date, date);
+    if (e.type !== 'out' || !e.note || age < 0 || age > 90) continue;
+    const key = e.note.toLowerCase();
+    const g = groups.get(key) ?? { count: 0, last: e };
+    groups.set(key, { count: g.count + 1, last: e.date >= g.last.date ? e : g.last });
+  }
+  return [...groups.values()].filter((g) => g.count >= 2).sort((a, b) => b.count - a.count).slice(0, max)
+    .map(({ last }) => ({ note: last.note, cents: last.cents, cat: last.cat }));
+}
+
+/** Sucht in Notiz und Kategorie. Dauerposten zählen so oft, wie sie bis `lastMonth` angefallen sind. */
+export function search(state, query, lastMonth) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const result = { entries: [], recurring: [], income: 0, expenses: 0 };
+  if (!words.length) return result;
+  const names = Object.fromEntries(allCategories(state).map((c) => [c.id, c.name]));
+  const hit = (i) => {
+    const text = `${i.note} ${i.type === 'in' ? 'Einnahme' : names[i.cat]}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
+  result.entries = state.entries.filter(hit).sort((a, b) => b.date.localeCompare(a.date));
+  result.recurring = state.recurring.filter(hit).map((item) => ({ item, count: occurrences(item, monthOf(item.start), lastMonth) })).filter((x) => x.count);
+  const add = (i, n) => { result[i.type === 'in' ? 'income' : 'expenses'] += i.cents * n; };
+  result.entries.forEach((e) => add(e, 1));
+  result.recurring.forEach((x) => add(x.item, x.count));
+  return result;
 }
 
 export const TIP_NOTE = 'Trinkgeld';
@@ -159,7 +235,7 @@ export const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test
   && Number(s.slice(8)) >= 1 && Number(s.slice(8)) <= daysIn(s.slice(0, 7));
 
 /** Prüft geladene Daten bzw. eine Sicherung. Wirft einen Fehler, statt still etwas zu verlieren. */
-export function validateState(raw) {
+export function validateState(raw, defaultCarry = null) {
   const bad = () => { throw new Error('Die Datei ist keine gültige Sicherung dieser App.'); };
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   if (!isObj(raw) || raw.version !== 1 || !isObj(raw.budgets)) bad();
@@ -194,5 +270,22 @@ export function validateState(raw) {
     if (!known.has(k) || !cents(v)) bad();
     budgets[k] = v;
   }
-  return { version: 1, entries, recurring, budgets, custom };
+  // Diese Felder fehlen in Sicherungen aus der ersten Version.
+  const list = (x) => { if (x !== undefined && !Array.isArray(x)) bad(); return x ?? []; };
+  const goals = list(raw.goals).map((g) => {
+    if (!isObj(g) || !newId(g.id) || !str(g.name) || !g.name || !str(g.emoji) || !cents(g.target) || !Array.isArray(g.deposits)) bad();
+    const deposits = g.deposits.map((d) => {
+      if (!isObj(d) || !isDate(d.date) || !cents(Math.abs(d.cents))) bad();
+      return { cents: d.cents, date: d.date };
+    });
+    return { id: g.id, name: g.name, emoji: g.emoji, target: g.target, deposits };
+  });
+  const debts = list(raw.debts).map((d) => {
+    if (!isObj(d) || !newId(d.id) || !str(d.person) || !d.person || !str(d.note) || !cents(d.cents)) bad();
+    if (!['get', 'owe'].includes(d.kind) || !isDate(d.date)) bad();
+    return { id: d.id, person: d.person, note: d.note, cents: d.cents, kind: d.kind, date: d.date };
+  });
+  if (raw.settings !== undefined && (!isObj(raw.settings) || !(raw.settings.carryFrom === null || isMonth(raw.settings.carryFrom)))) bad();
+  const settings = { carryFrom: raw.settings ? raw.settings.carryFrom : defaultCarry };
+  return { version: 1, entries, recurring, budgets, custom, goals, debts, settings };
 }

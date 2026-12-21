@@ -1,4 +1,6 @@
 import * as L from './logic.js';
+import { h } from './dom.js';
+import { foxHead, openAnalysis } from './fox.js';
 
 const KEY = 'finanzapp.v1';
 const VIEW = document.getElementById('view');
@@ -10,18 +12,22 @@ const uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toStri
 let state = load();
 let month = thisMonth();
 let tab = 'monat';
+let yearView = false;
 
 // ---------- Speicher ----------
 function load() {
   let raw = null;
   try {
     raw = localStorage.getItem(KEY);
-    return raw ? L.validateState(JSON.parse(raw)) : L.emptyState();
+    const loaded = raw ? L.validateState(JSON.parse(raw), thisMonth()) : L.emptyState(thisMonth());
+    // Startmonat des Übertrags festhalten, sonst würde er jeden Monat weiterwandern.
+    try { localStorage.setItem(KEY, JSON.stringify(loaded)); } catch { /* wird beim nächsten Speichern gemeldet */ }
+    return loaded;
   } catch {
     // Unlesbare Daten nie überschreiben, sondern beiseitelegen.
     try { if (raw) localStorage.setItem(`${KEY}.defekt.${Date.now()}`, raw); } catch { /* Speicher gesperrt */ }
     setTimeout(() => toast('Gespeicherte Daten konnten nicht gelesen werden. Bitte Sicherung einspielen.'));
-    return L.emptyState();
+    return L.emptyState(thisMonth());
   }
 }
 function commit(next) {
@@ -37,27 +43,13 @@ function commit(next) {
 }
 
 // ---------- Helfer ----------
-/** Baut ein Element. Texte landen immer als Text, nie als HTML. */
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === false || v == null) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'style') Object.assign(el.style, v);
-    else if (k === 'class') el.className = v;
-    else if (k === 'value') el.value = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
-  return el;
-}
 let toastTimer;
-function toast(text) {
+function toast(text, undo) {
   const el = document.getElementById('toast');
-  el.textContent = text;
+  el.replaceChildren(h('span', {}, text), undo ? h('button', { onclick: () => { el.classList.remove('show'); undo(); } }, 'Rückgängig') : '');
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 3500);
 }
 const at = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, 1);
 const monthName = (m) => at(m).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
@@ -81,18 +73,26 @@ const views = {
     const s = L.summary(state, month);
     const items = L.monthItems(state, month);
     const budgets = Object.entries(state.budgets);
+    const carry = L.carryInto(state, month);
+    const left = s.rest + carry;
+    const days = L.daysLeft(today());
+    const stat = (label, cents) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(cents)));
     return [
+      backupDue() && h('section', { class: 'card notice' },
+        h('p', {}, lastBackup() ? `💾 Deine letzte Sicherung ist ${L.daysBetween(lastBackup(), today())} Tage her.` : '💾 Du hast deine Daten noch nie gesichert. Sie liegen nur auf diesem Gerät.'),
+        h('div', { class: 'quick' }, h('button', { class: 'btn primary', onclick: exportFile }, 'Jetzt sichern'),
+          h('button', { class: 'btn', onclick: () => { setLocal(SNOOZE, today()); render(); } }, 'Später'))),
       month === thisMonth() && quickCard(),
       h('section', { class: 'card hero' },
-        h('span', { class: 'muted' }, s.rest < 0 ? 'Im Minus' : 'Noch übrig'),
-        h('strong', {}, L.formatEuro(s.rest)),
-        h('span', { class: 'muted' }, 'Alle Fixkosten des Monats sind schon abgezogen.'),
+        h('span', { class: 'muted' }, left < 0 ? 'Im Minus' : 'Noch übrig'),
+        h('strong', {}, L.formatEuro(left)),
+        month === thisMonth() && left > 0 && h('span', { class: 'daily' }, `${L.formatEuro(Math.floor(left / days))} pro Tag${days > 1 ? `, noch ${days} Tage` : ', letzter Tag'}`),
+        h('span', { class: 'muted' }, `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
         h('div', { class: 'pair' },
-          h('div', {}, h('span', { class: 'muted' }, 'Einnahmen'), h('b', {}, L.formatEuro(s.income))),
-          h('div', {}, h('span', { class: 'muted' }, 'Ausgaben'), h('b', {}, L.formatEuro(s.expenses))))),
+          stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
       budgets.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Budgets'),
         budgets.map(([id, limit]) => budgetRow(category(id), s.byCategory[id] || 0, limit))),
-      h('section', { class: 'card' }, h('h2', {}, 'Einträge'),
+      h('section', { class: 'card' }, h('div', { class: 'cardhead' }, h('h2', {}, 'Einträge'), h('button', { class: 'chipbtn', onclick: openSearch }, '🔍 Suchen')),
         items.length
           ? items.map((i) => itemRow(i, (c) => [dayName(i.date), i.note && c.name, i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · '),
             () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id)))))
@@ -112,26 +112,34 @@ const views = {
           ? list.map((r) => itemRow(r, () => `${INTERVALS[r.interval]} · erstmals ${dayName(r.start)} ${r.start.slice(0, 4)}`, () => editRecurring(r.id)))
           : h('p', { class: 'muted' }, 'Lege hier Miete, Abos, Versicherungen oder dein Gehalt an. Sie erscheinen dann von selbst.'),
         h('button', { class: 'btn', onclick: () => openForm(null, true) }, 'Fixkosten hinzufügen')),
+      h('section', { class: 'card' }, h('h2', {}, 'Sparziele'),
+        state.goals.length ? state.goals.map(goalRow) : h('p', { class: 'muted' }, 'Zum Beispiel Urlaub oder ein neues Handy. Was du zurücklegst, wird von deinem Restbetrag abgezogen.'),
+        h('button', { class: 'btn', onclick: () => openGoal() }, 'Sparziel anlegen')),
+      h('section', { class: 'card' }, h('h2', {}, 'Schulden'),
+        state.debts.length > 0 && h('div', { class: 'pair flat' }, [['get', 'Bekommst du'], ['owe', 'Schuldest du']].map(([kind, label]) => h('div', {},
+          h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(state.debts.filter((d) => d.kind === kind).reduce((n, d) => n + d.cents, 0)))))),
+        state.debts.length ? state.debts.map((d) => h('button', { class: 'row', onclick: () => openDebt(d) },
+          h('span', { class: 'emoji', 'aria-hidden': 'true' }, d.kind === 'get' ? '📥' : '📤'),
+          h('span', { class: 'grow' }, h('span', {}, d.person), h('span', { class: 'muted' }, [d.kind === 'get' ? 'schuldet dir' : 'bekommt von dir', dayName(d.date), d.note].filter(Boolean).join(' · '))),
+          h('span', { class: 'num' }, L.formatEuro(d.cents)))) : h('p', { class: 'muted' }, 'Merke dir, wer dir Geld schuldet oder wem du etwas schuldest. Das zählt nicht in deinen Restbetrag.'),
+        h('button', { class: 'btn', onclick: () => openDebt() }, 'Schulden eintragen')),
     ];
   },
   charts() {
+    const toggle = h('div', { class: 'segment', role: 'group', 'aria-label': 'Zeitraum' }, [[false, 'Monat'], [true, 'Jahr']].map(([y, label]) => h('button', {
+      'aria-pressed': String(y === yearView), onclick: () => { yearView = y; render(); },
+    }, label)));
+    if (yearView) return [toggle, ...yearCards()];
     const s = L.summary(state, month);
     const before = L.summary(state, L.addMonths(month, -1));
-    const cats = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
+    const cats = s.byCategory;
     const diff = s.expenses - before.expenses;
     const prevName = monthShort(L.addMonths(month, -1));
     const months = Array.from({ length: 6 }, (_, i) => L.addMonths(month, i - 5));
     const sums = months.map((m) => L.summary(state, m));
     const max = Math.max(...sums.map((x) => x.expenses), 1);
-    return [
-      h('section', { class: 'card' }, h('h2', {}, 'Wofür dein Geld weggeht'),
-        cats.length ? cats.map(([id, cents]) => {
-          const c = category(id);
-          return h('div', { class: 'barrow' },
-            h('div', { class: 'barhead' }, h('span', {}, `${c.emoji} ${c.name}`),
-              h('span', { class: 'num' }, L.formatEuro(cents), h('span', { class: 'muted' }, `  ${Math.round((cents / s.expenses) * 100)} %`))),
-            h('div', { class: 'bar', style: { width: `${(cents / cats[0][1]) * 100}%`, background: c.color } }));
-        }) : h('p', { class: 'muted' }, 'In diesem Monat gibt es noch keine Ausgaben.')),
+    return [toggle,
+      h('section', { class: 'card' }, h('h2', {}, 'Wofür dein Geld weggeht'), categoryBars(cats, s.expenses, 'In diesem Monat gibt es noch keine Ausgaben.')),
       h('section', { class: 'card' }, h('h2', {}, 'Ausgaben im Vergleich'),
         before.expenses > 0 && h('p', { class: 'muted' }, diff === 0 ? `Genauso viel wie im ${prevName}.`
           : `${L.formatEuro(Math.abs(diff))} ${diff > 0 ? 'mehr' : 'weniger'} als im ${prevName}.`),
@@ -157,13 +165,27 @@ const views = {
           h('span', { class: 'emoji', 'aria-hidden': 'true' }, c.emoji), h('span', { class: 'grow' }, c.name),
           h('span', { class: 'num muted' }, state.budgets[c.id] ? L.formatEuro(state.budgets[c.id]) : 'Kein Budget'))),
         h('button', { class: 'btn', onclick: openCategory }, 'Eigene Kategorie anlegen')),
+      h('section', { class: 'card' }, h('h2', {}, 'Übertrag'),
+        h('button', { class: 'row', role: 'switch', 'aria-checked': String(Boolean(state.settings.carryFrom)), onclick: () => commit({ ...state, settings: { carryFrom: state.settings.carryFrom ? null : thisMonth() } }) },
+          h('span', { class: 'grow' }, h('span', {}, 'Rest in den nächsten Monat mitnehmen'),
+            h('span', { class: 'muted' }, state.settings.carryFrom ? `Zählt ab ${monthName(state.settings.carryFrom)}. Ein Minus wird auch übernommen.` : 'Jeder Monat startet bei null.')),
+          h('span', { class: 'switch', 'aria-hidden': 'true' }))),
       h('section', { class: 'card' }, h('h2', {}, 'Sicherung'),
+        h('p', {}, lastBackup() ? `Letzte Sicherung: ${dayName(lastBackup())} ${lastBackup().slice(0, 4)}` : 'Noch keine Sicherung gespeichert.'),
         h('p', { class: 'muted' }, 'Deine Daten liegen nur auf diesem Gerät. Löschst du die App oder verlierst das Handy, sind sie weg. Speichere deshalb ab und zu eine Sicherung. Die Datei ist nicht verschlüsselt.'),
         h('button', { class: 'btn primary', onclick: exportFile }, 'Sicherung speichern'),
         h('button', { class: 'btn', onclick: () => file.click() }, 'Sicherung einspielen'), file),
     ];
   },
 };
+
+function addQuick(entry) {
+  if (!commit({ ...state, entries: [...state.entries, entry] })) return;
+  navigator.storage?.persist?.().catch(() => {});
+  const label = entry.type === 'in' ? 'Einnahme' : category(entry.cat).name;
+  toast(`${entry.note || label} ${entry.type === 'in' ? '+' : '−'}${L.formatEuro(entry.cents)} gespeichert${entry.note ? ` (${label})` : ''}`,
+    () => commit({ ...state, entries: state.entries.filter((e) => e.id !== entry.id) }));
+}
 
 function quickCard() {
   const input = h('input', {
@@ -179,17 +201,17 @@ function quickCard() {
       input.focus();
       return;
     }
-    if (commit({ ...state, entries: [...state.entries, entry] })) {
-      navigator.storage?.persist?.().catch(() => {});
-      const label = entry.type === 'in' ? 'Einnahme' : category(entry.cat).name;
-      toast(`${entry.note || label} ${entry.type === 'in' ? '+' : '−'}${L.formatEuro(entry.cents)} gespeichert${entry.note ? ` (${label})` : ''}`);
-    }
+    addQuick(entry);
   };
+  const often = L.frequentExpenses(state, today());
   return h('form', { class: 'card', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(false); } },
     h('h2', {}, 'Schnell eintragen'), input, error,
     h('div', { class: 'quick' },
       h('button', { class: 'btn primary' }, 'Eintragen'),
       h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, '💶 Trinkgeld')),
+    often.length > 0 && h('div', { class: 'often', role: 'group', 'aria-label': 'Häufige Ausgaben' }, often.map((o) => h('button', {
+      type: 'button', class: 'chipbtn', onclick: () => addQuick({ ...o, id: uid(), type: 'out', date: today() }),
+    }, `${category(o.cat).emoji} ${o.note} ${L.formatEuro(o.cents)}`))),
     h('span', { class: 'muted' }, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`));
 }
 
@@ -207,13 +229,61 @@ function budgetRow(c, spent, limit) {
     h('span', { class: 'muted' }, text));
 }
 
+function categoryBars(byCategory, total, empty) {
+  const cats = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
+  if (!cats.length) return h('p', { class: 'muted' }, empty);
+  return cats.map(([id, cents]) => {
+    const c = category(id);
+    return h('div', { class: 'barrow' },
+      h('div', { class: 'barhead' }, h('span', {}, `${c.emoji} ${c.name}`),
+        h('span', { class: 'num' }, L.formatEuro(cents), h('span', { class: 'muted' }, `  ${Math.round((cents / total) * 100)} %`))),
+      h('div', { class: 'bar', style: { width: `${(cents / cats[0][1]) * 100}%`, background: c.color } }));
+  });
+}
+
+function yearCards() {
+  const year = month.slice(0, 4);
+  const { months, total, active } = L.yearSummary(state, year, thisMonth());
+  const max = Math.max(...months.map((m) => m.expenses), 1);
+  const stat = (label, cents) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(cents)));
+  return [
+    h('section', { class: 'card hero' }, h('span', { class: 'muted' }, year === thisMonth().slice(0, 4) ? 'Ausgaben in diesem Jahr bisher' : `Ausgaben ${year}`),
+      h('strong', {}, L.formatEuro(total.expenses)),
+      h('span', { class: 'muted' }, active ? `Im Schnitt ${L.formatEuro(total.expenses / active)} pro Monat mit Ausgaben` : 'Noch keine Ausgaben in diesem Jahr.'),
+      h('div', { class: 'pair' }, stat('Einnahmen', total.income), stat('Gespart', total.saved), stat('Übrig', total.rest))),
+    h('section', { class: 'card' }, h('h2', {}, 'Ausgaben pro Monat'),
+      h('div', { class: 'cols year' }, months.map((m) => {
+        const label = `${monthName(m.month)}: ${L.formatEuro(m.expenses)}`;
+        return h('button', { class: m.expenses === max ? 'col on' : 'col', title: label, 'aria-label': label, onclick: () => { month = m.month; yearView = false; render(); } },
+          m.expenses === max && h('b', {}, `${Math.round(m.expenses / 100).toLocaleString('de-DE')} €`), h('i', { style: { height: `${(m.expenses / max) * 140}px` } }));
+      })),
+      h('div', { class: 'labels', 'aria-hidden': 'true' }, months.map((m) => h('span', {}, monthShort(m.month)[0]))),
+      h('details', {}, h('summary', {}, 'Als Tabelle zeigen'), h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Monat', 'Einnahmen', 'Ausgaben', 'Rest'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, months.map((m) => h('tr', {}, h('td', {}, monthShort(m.month)), [m.income, m.expenses, m.rest].map((n) => h('td', {}, L.formatEuro(n)))))))))),
+    h('section', { class: 'card' }, h('h2', {}, 'Wofür dein Geld weggeht'), categoryBars(total.byCategory, total.expenses, 'Noch keine Ausgaben in diesem Jahr.')),
+  ];
+}
+
+function goalRow(g) {
+  const saved = L.goalSaved(g);
+  const percent = Math.floor((saved / g.target) * 100);
+  return h('button', { class: 'row', onclick: () => openDeposit(g) },
+    h('span', { class: 'emoji', 'aria-hidden': 'true' }, g.emoji),
+    h('span', { class: 'grow' },
+      h('span', { class: 'barhead' }, h('span', {}, g.name), h('span', { class: 'num' }, `${percent} %`)),
+      h('span', { class: 'meter' }, h('i', { style: { width: `${Math.min(100, percent)}%` } })),
+      h('span', { class: 'muted' }, saved >= g.target ? `🎉 Geschafft! ${L.formatEuro(saved)} gespart` : `${L.formatEuro(saved)} von ${L.formatEuro(g.target)}`)));
+}
+
 function render() {
   const scoped = tab === 'monat' || tab === 'charts';
-  document.getElementById('title').textContent = scoped ? monthName(month) : { fix: 'Fixkosten', more: 'Mehr' }[tab];
+  document.getElementById('title').textContent = scoped ? (tab === 'charts' && yearView ? month.slice(0, 4) : monthName(month)) : { fix: 'Planen', more: 'Mehr' }[tab];
   for (const id of ['prev', 'next']) document.getElementById(id).style.visibility = scoped ? 'visible' : 'hidden';
   for (const b of document.querySelectorAll('[data-tab]')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  document.getElementById('fox-button').hidden = !scoped || (tab === 'charts' && yearView);
   VIEW.replaceChildren(...views[tab]().filter(Boolean));
 }
 
@@ -233,7 +303,8 @@ function openSheet(title, fields, onsave, danger) {
     h('button', { type: 'button', class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
   fields, error, h('button', { class: 'btn primary' }, 'Speichern'),
   danger && h('button', { type: 'button', class: 'btn danger', onclick: () => { if (danger.run() !== false) SHEET.close(); } }, danger.label)));
-  SHEET.showModal();
+  if (!SHEET.open) SHEET.showModal();
+  SHEET.scrollTop = 0;
 }
 const field = (label, input) => h('label', {}, h('span', {}, label), input);
 const chip = (name, value, checked, text, onchange) => h('label', { class: 'chip' },
@@ -295,11 +366,11 @@ function openForm(item, recurring = false) {
   }));
 }
 
-function openBudget(c) {
+function openBudget(c, suggestion) {
   const own = state.custom.some((x) => x.id === c.id);
   const used = [...state.entries, ...state.recurring].some((x) => x.cat === c.id);
   openSheet(`${c.emoji} ${c.name}`, [
-    field('Budget pro Monat in Euro', amountInput(state.budgets[c.id])),
+    field('Budget pro Monat in Euro', amountInput(state.budgets[c.id] ?? suggestion)),
     h('p', { class: 'muted' }, 'Leer lassen für kein Budget. Ab 80 % bekommst du einen Hinweis.'),
   ], (f) => {
     const budgets = { ...state.budgets };
@@ -332,22 +403,114 @@ function openCategory() {
   });
 }
 
+function openGoal(g, suggestion) {
+  openSheet(g ? 'Sparziel bearbeiten' : 'Neues Sparziel', [
+    field('Wofür sparst du?', h('input', { name: 'name', maxlength: 40, autocomplete: 'off', value: g?.name ?? '' })),
+    field('Zielbetrag in Euro', amountInput(g?.target ?? suggestion)),
+    field('Emoji (optional)', h('input', { name: 'emoji', maxlength: 12, autocomplete: 'off', placeholder: '🎯', value: g?.emoji ?? '' })),
+  ], (f) => {
+    const name = f.get('name').trim();
+    const target = L.parseAmount(f.get('amount'));
+    if (!name) return 'Bitte gib einen Namen ein.';
+    if (!target) return AMOUNT_ERROR;
+    const next = { id: g?.id ?? uid(), name, target, emoji: f.get('emoji').trim() || '🎯', deposits: g?.deposits ?? [] };
+    if (!commit({ ...state, goals: g ? state.goals.map((x) => (x.id === g.id ? next : x)) : [...state.goals, next] })) return 'Speichern hat nicht geklappt.';
+    toast(g ? 'Gespeichert' : `Sparziel „${name}“ angelegt. Du findest es unter Planen.`);
+  }, g && {
+    label: 'Sparziel löschen',
+    run: () => confirm(`„${g.name}“ löschen? Das zurückgelegte Geld zählt dann wieder zu deinem Restbetrag.`)
+      && commit({ ...state, goals: state.goals.filter((x) => x.id !== g.id) }),
+  });
+}
+
+function openDeposit(g) {
+  const saved = L.goalSaved(g);
+  openSheet(`${g.emoji} ${g.name}`, [
+    h('p', { class: 'muted' }, `${L.formatEuro(saved)} von ${L.formatEuro(g.target)} gespart${saved < g.target ? `, es fehlen ${L.formatEuro(g.target - saved)}` : ''}.`),
+    h('fieldset', {}, h('legend', {}, 'Was möchtest du tun?'), h('div', { class: 'chips' },
+      chip('way', 'put', true, 'Zurücklegen'), chip('way', 'take', false, 'Entnehmen'))),
+    field('Betrag in Euro', amountInput()),
+    h('button', { type: 'button', class: 'btn', onclick: () => openGoal(g) }, 'Ziel bearbeiten'),
+  ], (f) => {
+    const cents = L.parseAmount(f.get('amount'));
+    if (!cents) return AMOUNT_ERROR;
+    const take = f.get('way') === 'take';
+    if (take && cents > saved) return `Es sind nur ${L.formatEuro(saved)} zurückgelegt.`;
+    const next = { ...g, deposits: [...g.deposits, { cents: take ? -cents : cents, date: today() }] };
+    if (!commit({ ...state, goals: state.goals.map((x) => (x.id === g.id ? next : x)) })) return 'Speichern hat nicht geklappt.';
+    toast(!take && saved < g.target && saved + cents >= g.target ? `🎉 Ziel „${g.name}“ erreicht!` : 'Gespeichert');
+  });
+}
+
+function openDebt(d) {
+  openSheet(d ? 'Schulden bearbeiten' : 'Schulden eintragen', [
+    h('fieldset', {}, h('legend', {}, 'Wer schuldet wem?'), h('div', { class: 'chips' },
+      chip('kind', 'get', d?.kind !== 'owe', 'Ich bekomme Geld'), chip('kind', 'owe', d?.kind === 'owe', 'Ich schulde Geld'))),
+    field('Name', h('input', { name: 'person', maxlength: 40, autocomplete: 'off', value: d?.person ?? '' })),
+    field('Betrag in Euro', amountInput(d?.cents)),
+    field('Notiz (optional)', h('input', { name: 'note', maxlength: 80, autocomplete: 'off', value: d?.note ?? '' })),
+  ], (f) => {
+    const person = f.get('person').trim();
+    const cents = L.parseAmount(f.get('amount'));
+    if (!person) return 'Bitte gib einen Namen ein.';
+    if (!cents) return AMOUNT_ERROR;
+    const next = { id: d?.id ?? uid(), kind: f.get('kind'), person, cents, note: f.get('note').trim(), date: d?.date ?? today() };
+    if (!commit({ ...state, debts: d ? state.debts.map((x) => (x.id === d.id ? next : x)) : [...state.debts, next] })) return 'Speichern hat nicht geklappt.';
+  }, d && {
+    label: '✓ Beglichen',
+    run: () => confirm(`Schulden mit ${d.person} als beglichen entfernen?`) && commit({ ...state, debts: state.debts.filter((x) => x.id !== d.id) }),
+  });
+}
+
+function openSearch() {
+  const results = h('div', { 'aria-live': 'polite' });
+  const update = (query) => {
+    const r = L.search(state, query, thisMonth());
+    const found = r.entries.length + r.recurring.length;
+    results.replaceChildren(...(!query.trim() ? [h('p', { class: 'muted' }, 'Suche nach einem Namen oder einer Kategorie, zum Beispiel „döner“.')]
+      : !found ? [h('p', { class: 'muted' }, 'Nichts gefunden.')] : [
+        h('div', { class: 'pair flat' }, [['Ausgaben', r.expenses], ['Einnahmen', r.income]].map(([label, n]) => h('div', {}, h('span', { class: 'muted' }, label), h('b', {}, L.formatEuro(n))))),
+        ...r.recurring.map(({ item, count }) => itemRow(item, () => `🔁\u00a0${count}× bisher, zusammen ${L.formatEuro(item.cents * count)}`, () => { SHEET.close(); editRecurring(item.id); })),
+        ...r.entries.slice(0, 100).map((e) => itemRow(e, (c) => `${dayName(e.date)} ${e.date.slice(0, 4)}${e.note ? ` · ${c.name}` : ''}`, () => openForm(e))),
+        ...(r.entries.length > 100 ? [h('p', { class: 'muted' }, `Die neuesten 100 von ${r.entries.length} Treffern, die Summe zählt alle.`)] : []),
+      ]));
+  };
+  update('');
+  SHEET.replaceChildren(
+    h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Suchen'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
+    h('div', { class: 'searchbox' }, h('input', { type: 'search', autocomplete: 'off', placeholder: 'döner', 'aria-label': 'Suchbegriff', oninput: (e) => update(e.target.value) })), results);
+  if (!SHEET.open) SHEET.showModal();
+}
+
 // ---------- Sicherung ----------
+const BACKUP = 'finanzapp.sicherung';
+const SNOOZE = 'finanzapp.sicherung.spaeter';
+const getDate = (key) => { try { const v = localStorage.getItem(key); return L.isDate(v) ? v : null; } catch { return null; } };
+const setLocal = (key, value) => { try { localStorage.setItem(key, value); } catch { /* nur eine Erinnerung */ } };
+const lastBackup = () => getDate(BACKUP);
+function backupDue() {
+  if (month !== thisMonth() || state.entries.length + state.recurring.length < 5) return false;
+  const snoozed = getDate(SNOOZE);
+  if (snoozed && L.daysBetween(snoozed, today()) < 7) return false;
+  return !lastBackup() || L.daysBetween(lastBackup(), today()) >= 30;
+}
+const backupDone = () => { setLocal(BACKUP, today()); render(); };
 async function exportFile() {
   const file = new File([JSON.stringify(state, null, 2)], `finanzen-sicherung-${today()}.json`, { type: 'application/json' });
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file] }); backupDone(); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const url = URL.createObjectURL(file);
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  backupDone();
 }
 async function importFile(input) {
   const file = input.files[0];
   input.value = '';
   if (!file) return;
   let next;
-  try { next = L.validateState(JSON.parse(await file.text())); } catch {
+  try { next = L.validateState(JSON.parse(await file.text()), thisMonth()); } catch {
     toast('Die Datei ist keine gültige Sicherung dieser App.');
     return;
   }
@@ -356,11 +519,18 @@ async function importFile(input) {
 }
 
 // ---------- Start ----------
-document.getElementById('prev').onclick = () => { month = L.addMonths(month, -1); render(); };
-document.getElementById('next').onclick = () => { month = L.addMonths(month, 1); render(); };
+document.getElementById('prev').onclick = () => { month = L.addMonths(month, tab === 'charts' && yearView ? -12 : -1); render(); };
+document.getElementById('next').onclick = () => { month = L.addMonths(month, tab === 'charts' && yearView ? 12 : 1); render(); };
 document.getElementById('add').onclick = () => openForm(null, tab === 'fix');
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); };
 addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); render(); } });
+
+const foxButton = document.getElementById('fox-button');
+foxButton.append(foxHead(), h('span', {}, 'Analyse'));
+foxButton.onclick = () => openAnalysis({
+  state, month, today: today(), monthLabel: monthName(month), categories: L.allCategories(state),
+  actions: { budget: (cat, cents) => openBudget(category(cat), cents), goal: (cents) => openGoal(null, cents) },
+});
 
 // Beim Zurückkehren nach einem Monatswechsel wieder den aktuellen Monat zeigen.
 let seenMonth = thisMonth();
