@@ -10,10 +10,18 @@ const later = (fn, ms) => timers.push(setTimeout(fn, ms));
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 DIALOG.addEventListener('close', () => { stopTimers(); DIALOG.replaceChildren(); });
 
-export const foxPicture = () => document.getElementById('fox').content.firstElementChild.cloneNode(true);
+let wearing = null;
+/** Zubehör aus dem Shop, das Fino überall trägt. */
+export const dressFox = (id) => { wearing = id ?? null; };
+export function foxPicture(wear = wearing) {
+  const svg = document.getElementById('fox').content.firstElementChild.cloneNode(true);
+  const item = wear && document.getElementById('wear').content.querySelector(`[data-wear="${wear}"]`);
+  if (item) svg.querySelector('.fox-head').append(item.cloneNode(true));
+  return svg;
+}
 /** Nur der Kopf, für den Knopf auf der Startseite. */
-export function foxHead() {
-  const svg = foxPicture();
+export function foxHead(wear = wearing) {
+  const svg = foxPicture(wear);
   svg.setAttribute('viewBox', '26 0 168 150');
   svg.querySelectorAll('.fox-tail, .fox-body, .fox-lens').forEach((x) => x.remove());
   return svg;

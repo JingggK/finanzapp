@@ -17,7 +17,7 @@ export const MAX_CENTS = 99_999_999_99;
 
 /** carryFrom: ab diesem Monat wird der Rest in den Folgemonat übernommen (null = aus). */
 export const emptyState = (carryFrom = null) => ({
-  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], accounts: [], transfers: [], rewards: [], settings: { carryFrom },
+  version: 1, entries: [], recurring: [], budgets: {}, custom: [], goals: [], debts: [], accounts: [], transfers: [], rewards: [], purchases: [], treats: [], settings: { carryFrom },
 });
 
 export const allCategories = (state) => [
@@ -382,5 +382,11 @@ export function validateState(raw, defaultCarry = null) {
   const seen = new Set();
   const rewards = list(raw.rewards).filter((r) => isObj(r) && str(r.id) && Number.isInteger(r.points) && r.points >= 0 && r.points <= 1000 && isDate(r.date)
     && !seen.has(r.id) && seen.add(r.id)).map((r) => ({ id: r.id, points: r.points, date: r.date }));
-  return { version: 1, entries, recurring, budgets, custom, goals, debts, accounts, transfers, rewards, settings };
+  const price = (x) => Number.isInteger(x) && x > 0 && x <= 100_000;
+  const purchases = list(raw.purchases).filter((p) => isObj(p) && str(p.id) && price(p.points) && isDate(p.date)).map((p) => ({ id: p.id, points: p.points, date: p.date }));
+  const treats = list(raw.treats).filter((t) => isObj(t) && str(t.id) && str(t.name) && t.name && str(t.emoji) && price(t.points))
+    .map((t) => ({ id: t.id, name: t.name, emoji: t.emoji, points: t.points }));
+  // Nur Gekauftes darf eingestellt sein.
+  for (const kind of ['theme', 'wear']) if (purchases.some((p) => p.id === raw.settings?.[kind])) settings[kind] = raw.settings[kind];
+  return { version: 1, entries, recurring, budgets, custom, goals, debts, accounts, transfers, rewards, purchases, treats, settings };
 }

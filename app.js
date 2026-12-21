@@ -1,8 +1,8 @@
 import * as L from './logic.js';
 import { h } from './dom.js';
 import { reviewOf, reviewWeek } from './coach.js';
-import { BADGES, coins, LEVELS, levelOf, newRewards, RULES } from './rewards.js';
-import { foxHead, openAnalysis, openCelebration, openWeek, weekLabel } from './fox.js';
+import { BADGES, balance, buy, coins, LEVELS, levelOf, newRewards, owns, RULES, SHOP, use } from './rewards.js';
+import { dressFox, foxHead, openAnalysis, openCelebration, openWeek, weekLabel } from './fox.js';
 
 const KEY = 'finanzapp.v1';
 const VIEW = document.getElementById('view');
@@ -185,7 +185,7 @@ const views = {
           h('span', { class: 'num muted' }, state.budgets[c.id] ? L.formatEuro(state.budgets[c.id]) : 'Kein Budget'))),
         h('button', { class: 'btn', onclick: openCategory }, 'Eigene Kategorie anlegen')),
       h('section', { class: 'card' }, h('h2', {}, 'Übertrag'),
-        h('button', { class: 'row', role: 'switch', 'aria-checked': String(Boolean(state.settings.carryFrom)), onclick: () => commit({ ...state, settings: { carryFrom: state.settings.carryFrom ? null : thisMonth() } }) },
+        h('button', { class: 'row', role: 'switch', 'aria-checked': String(Boolean(state.settings.carryFrom)), onclick: () => commit({ ...state, settings: { ...state.settings, carryFrom: state.settings.carryFrom ? null : thisMonth() } }) },
           h('span', { class: 'grow' }, h('span', {}, 'Rest in den nächsten Monat mitnehmen'),
             h('span', { class: 'muted' }, state.settings.carryFrom ? `Zählt ab ${monthName(state.settings.carryFrom)}. Ein Minus wird auch übernommen.${state.accounts.length ? ' Im laufenden Monat zählt dein echter Kontostand.' : ''}` : 'Jeder Monat startet bei null.')),
           h('span', { class: 'switch', 'aria-hidden': 'true' }))),
@@ -231,18 +231,23 @@ function levelBar() {
   const points = coins(state);
   const level = levelOf(points);
   const share = level.next ? ((points - level.from) / (level.next - level.from)) * 100 : 100;
-  return [h('span', { class: 'barhead' }, h('b', {}, `Level ${level.number} · ${level.name}`), h('span', { class: 'num' }, `🪙\u00a0${points}`)),
+  return [h('span', { class: 'barhead' }, h('b', {}, `Level ${level.number} · ${level.name}`), h('span', { class: 'num' }, `🪙\u00a0${balance(state)}`)),
     h('span', { class: 'meter gold' }, h('i', { style: { width: `${share}%` } })),
-    h('span', { class: 'muted' }, level.next ? `Noch ${level.next - points} Münzen bis ${LEVELS[level.number][1]}` : 'Höchstes Level erreicht!')];
+    h('span', { class: 'muted' }, level.next ? `Noch ${level.next - points} Münzen verdienen bis ${LEVELS[level.number][1]}` : 'Höchstes Level erreicht!')];
 }
 const rewardsCard = () => h('button', { class: 'card level', onclick: openRewards }, levelBar());
+
+/** Füllt das Fenster; anders als replaceChildren versteht h() auch Listen und leere Teile. */
+function fillSheet(...parts) {
+  SHEET.replaceChildren(h('div', {}, parts));
+}
 
 function openRewards() {
   const have = new Set(state.rewards.map((r) => r.id));
   const got = BADGES.filter((b) => have.has(`badge:${b.id}`)).length;
-  SHEET.replaceChildren(
+  fillSheet(
     h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Deine Belohnungen'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
-    h('div', { class: 'level' }, levelBar()),
+    h('div', { class: 'level' }, levelBar(), h('button', { class: 'btn primary', onclick: openShop }, '🛍️ Münzen ausgeben')),
     h('h2', {}, `Abzeichen ${got} von ${BADGES.length}`),
     h('div', { class: 'badges' }, BADGES.map((b) => {
       const mine = have.has(`badge:${b.id}`);
@@ -253,6 +258,77 @@ function openRewards() {
     h('p', { class: 'muted' }, 'Die Münzen sind nur zum Spaß und kein echtes Geld. Einmal verdient, bleiben sie dir.'));
   if (!SHEET.open) SHEET.showModal();
   SHEET.scrollTop = 0;
+}
+
+// ---------- Shop ----------
+function openShop() {
+  const money = balance(state);
+  const act = (item) => {
+    if (item.kind && owns(state, item.id)) commit(use(state, item));
+    else {
+      if (balance(state) < item.points || !confirm(`${item.name} für ${item.points} Münzen ${item.kind ? 'kaufen' : 'einlösen'}?`)) return;
+      const next = buy(state, item, today());
+      if (!next || !commit(next)) return;
+    }
+    const top = SHEET.scrollTop;
+    openShop();
+    SHEET.scrollTop = top;
+  };
+  const tile = (item, picture) => {
+    const mine = item.kind && owns(state, item.id);
+    const on = mine && state.settings[item.kind] === item.id;
+    const missing = item.points - money;
+    return h('button', { class: on ? 'badge on' : 'badge', disabled: !mine && missing > 0, 'aria-pressed': mine ? String(on) : null, onclick: () => act(item) },
+      picture, h('b', {}, item.name), h('span', { class: 'price' }, on ? '✓ Aktiv' : mine ? 'Benutzen' : `🪙\u00a0${item.points}`),
+      !mine && missing > 0 && h('span', { class: 'muted' }, `noch ${missing}`));
+  };
+  const items = (kind) => SHOP.filter((i) => i.kind === kind);
+  fillSheet(
+    h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Finos Shop'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
+    h('div', { class: 'purse' }, h('span', {}, 'Deine Münzen'), h('span', {}, `🪙\u00a0${money}`)),
+    h('h2', {}, 'Farben für die App'),
+    h('div', { class: 'badges' }, items('theme').map((i) => tile(i, h('i', { class: 'swatch', style: { '--c1': i.colors[0], '--c2': i.colors[1] } })))),
+    h('h2', {}, 'Für Fino'),
+    h('div', { class: 'badges' }, items('wear').map((i) => tile(i, foxHead(i.id)))),
+    h('h2', {}, 'Deine eigenen Belohnungen'),
+    h('p', { class: 'muted' }, 'Denk dir etwas aus, das du dir gönnst, zum Beispiel einen Kinoabend für 200 Münzen. Die Münzen werden abgezogen, bezahlen musst du es natürlich selbst.'),
+    state.treats.length > 0 && h('div', { class: 'badges' }, state.treats.map((t) => tile(t, h('i', {}, t.emoji)))),
+    state.treats.map((t) => h('button', { class: 'row', onclick: () => openTreat(t) }, h('span', { class: 'grow' }, `${t.emoji} ${t.name} bearbeiten`), h('span', { class: 'num muted' }, `${state.purchases.filter((p) => p.id === `treat:${t.id}`).length}× eingelöst`))),
+    h('button', { class: 'btn', onclick: () => openTreat() }, 'Eigene Belohnung anlegen'),
+    h('p', { class: 'muted' }, 'Dein Level bleibt gleich, auch wenn du Münzen ausgibst.'));
+  if (!SHEET.open) SHEET.showModal();
+  SHEET.scrollTop = 0;
+}
+
+function openTreat(t) {
+  const back = () => setTimeout(openShop);
+  openSheet(t ? 'Belohnung bearbeiten' : 'Eigene Belohnung', [
+    field('Was gönnst du dir?', h('input', { name: 'name', maxlength: 40, autocomplete: 'off', placeholder: 'Kinoabend', value: t?.name ?? '' })),
+    field('Preis in Münzen', h('input', { name: 'points', inputmode: 'numeric', autocomplete: 'off', placeholder: '200', value: t?.points ?? '' })),
+    field('Emoji (optional)', h('input', { name: 'emoji', maxlength: 12, autocomplete: 'off', placeholder: '🎁', value: t?.emoji ?? '' })),
+  ], (f) => {
+    const name = f.get('name').trim();
+    const points = /^\d{1,5}$/.test(f.get('points').trim()) ? Number(f.get('points')) : 0;
+    if (!name) return 'Bitte gib einen Namen ein.';
+    if (!points) return 'Bitte gib den Preis als ganze Zahl ein, zum Beispiel 200.';
+    const next = { id: t?.id ?? uid(), name, points, emoji: f.get('emoji').trim() || '🎁' };
+    if (!commit({ ...state, treats: t ? state.treats.map((x) => (x.id === t.id ? next : x)) : [...state.treats, next] })) return 'Speichern hat nicht geklappt.';
+    back();
+  }, t && {
+    label: 'Belohnung löschen',
+    run: () => { if (!confirm(`„${t.name}“ löschen?`) || !commit({ ...state, treats: state.treats.filter((x) => x.id !== t.id) })) return false; back(); return true; },
+  });
+}
+
+/** Farbwelt und Finos Zubehör anwenden. */
+let look = null;
+function applyLook() {
+  const { theme = '', wear = null } = state.settings;
+  if (look === `${theme}|${wear}`) return;
+  look = `${theme}|${wear}`;
+  document.documentElement.dataset.theme = theme;
+  dressFox(wear);
+  document.getElementById('fox-button').replaceChildren(foxHead(), h('span', {}, 'Analyse'));
 }
 
 // ---------- Wochenrückblick ----------
@@ -504,6 +580,7 @@ function goalRow(g) {
 
 let lastPlace = '';
 function render() {
+  applyLook();
   const scoped = tab === 'monat' || tab === 'charts';
   document.getElementById('title').textContent = scoped ? (tab === 'charts' && yearView ? month.slice(0, 4) : monthName(month)) : { fix: 'Planen', more: 'Mehr' }[tab];
   for (const id of ['prev', 'next']) document.getElementById(id).style.visibility = scoped ? 'visible' : 'hidden';
@@ -708,7 +785,7 @@ function openSearch() {
       ]));
   };
   update('');
-  SHEET.replaceChildren(
+  fillSheet(
     h('div', { class: 'sheethead' }, h('h2', { id: 'sheet-title' }, 'Suchen'), h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: () => SHEET.close() }, '×')),
     h('div', { class: 'searchbox' }, h('input', { type: 'search', autocomplete: 'off', placeholder: 'döner', 'aria-label': 'Suchbegriff', oninput: (e) => update(e.target.value) })), results);
   if (!SHEET.open) SHEET.showModal();
@@ -758,7 +835,6 @@ for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab
 addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); render(); } });
 
 const foxButton = document.getElementById('fox-button');
-foxButton.append(foxHead(), h('span', {}, 'Analyse'));
 foxButton.onclick = () => openAnalysis({
   state, month, today: today(), monthLabel: monthName(month), categories: L.allCategories(state),
   actions: { budget: (cat, cents) => openBudget(category(cat), cents), goal: (cents) => openGoal(null, cents) },

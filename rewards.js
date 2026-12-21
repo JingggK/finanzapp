@@ -63,3 +63,30 @@ export function newRewards(state, today, extra = []) {
   for (const b of BADGES) if (reached[b.id]) give(`badge:${b.id}`, b.points);
   return added;
 }
+
+// ---------- Shop ----------
+export const SHOP = [
+  { id: 'theme:meer', kind: 'theme', name: 'Meer', points: 100, colors: ['#6fe0e6', '#6f97ff'] },
+  { id: 'theme:wald', kind: 'theme', name: 'Wald', points: 100, colors: ['#c6ec6a', '#38b89a'] },
+  { id: 'theme:beere', kind: 'theme', name: 'Beere', points: 150, colors: ['#ffb0d0', '#c58af8'] },
+  { id: 'theme:gold', kind: 'theme', name: 'Gold', points: 500, colors: ['#ffe98a', '#f5a83a'] },
+  { id: 'wear:party', kind: 'wear', name: 'Partyhut', points: 40 },
+  { id: 'wear:winter', kind: 'wear', name: 'Wintermütze', points: 60 },
+  { id: 'wear:brille', kind: 'wear', name: 'Sonnenbrille', points: 80 },
+  { id: 'wear:krone', kind: 'wear', name: 'Krone', points: 400 },
+];
+/** Münzen zum Ausgeben. Das Level zählt weiter alles, was je verdient wurde. */
+export const balance = (state) => coins(state) - state.purchases.reduce((n, p) => n + p.points, 0);
+export const owns = (state, id) => state.purchases.some((p) => p.id === id);
+/** Kauft etwas; null, wenn die Münzen nicht reichen. Shop-Artikel werden dabei gleich benutzt. */
+export function buy(state, item, date) {
+  if (balance(state) < item.points || (item.kind && owns(state, item.id))) return null;
+  const next = { ...state, purchases: [...state.purchases, { id: item.kind ? item.id : `treat:${item.id}`, points: item.points, date }] };
+  return item.kind ? use(next, item) : next;
+}
+/** Schaltet Gekauftes ein oder, wenn es schon an ist, wieder aus. */
+export function use(state, item) {
+  if (!owns(state, item.id)) return state;
+  const { [item.kind]: current, ...rest } = state.settings;
+  return { ...state, settings: current === item.id ? rest : { ...rest, [item.kind]: item.id } };
+}
