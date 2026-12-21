@@ -324,3 +324,19 @@ dialog { border-radius: 28px 28px 0 0; }
 .cardhead .num { font-size: 18px; }
 .num.minus { color: #ff8b8c; }
 .card > .quick:last-child { margin-bottom: 0; }
+
+/* ---------- Wochenrückblick ---------- */
+.week { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; text-align: left; background: linear-gradient(120deg, #4a2f6b, #6b2f55); }
+.week .weekfox { flex: none; width: 52px; }
+.week .grow { flex: 1; min-width: 0; }
+.week .grow > * { display: block; }
+.week .muted { color: #dccbe6; }
+.week > :last-child { font-size: 26px; }
+.fx-week { display: flex; gap: 6px; }
+.fx-week > div { flex: 1; min-width: 0; height: 146px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.fx-week i { width: 24px; max-width: 100%; min-height: 3px; border-radius: 6px 6px 0 0; background: #7a4630; transform-origin: 50% 100%; animation: growup .6s var(--delay) cubic-bezier(.2, .8, .2, 1) backwards; }
+.fx-week .on i { background: linear-gradient(#ffb053, #ff7a50); }
+.fx-week b { font-size: 13px; white-space: nowrap; margin-bottom: 4px; }
+.fx-week span { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.fx-gap { height: 10px; }
+@media (max-height: 700px) { .fx-week > div { height: 128px; } }

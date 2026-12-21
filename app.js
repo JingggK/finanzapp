@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import { h } from './dom.js';
-import { foxHead, openAnalysis } from './fox.js';
+import { reviewOf, reviewWeek } from './coach.js';
+import { foxHead, openAnalysis, openWeek, weekLabel } from './fox.js';
 
 const KEY = 'finanzapp.v1';
 const VIEW = document.getElementById('view');
@@ -92,6 +93,7 @@ const views = {
             : `Alle Fixkosten des Monats sind schon abgezogen.${carry ? ` Übertrag aus dem Vormonat: ${L.formatEuro(carry)}.` : ''}`),
         h('div', { class: 'pair' },
           stat('Einnahmen', s.income), stat('Ausgaben', s.expenses), s.saved !== 0 && stat('Gespart', s.saved))),
+      month === thisMonth() && weekDue() && weekCard(),
       month === thisMonth() && quickCard(),
       month === thisMonth() && accountsCard(),
       backupDue() && h('section', { class: 'card notice' },
@@ -147,6 +149,7 @@ const views = {
     const sums = months.map((m) => L.summary(state, m));
     const max = Math.max(...sums.map((x) => x.expenses), 1);
     return [toggle,
+      month === thisMonth() && state.entries.length > 0 && weekCard(),
       h('section', { class: 'card' }, h('h2', {}, 'Wofür dein Geld weggeht'), categoryBars(cats, s.expenses, 'In diesem Monat gibt es noch keine Ausgaben.')),
       h('section', { class: 'card' }, h('h2', {}, 'Ausgaben im Vergleich'),
         before.expenses > 0 && h('p', { class: 'muted' }, diff === 0 ? `Genauso viel wie im ${prevName}.`
@@ -193,6 +196,24 @@ function addQuick(entry) {
   const label = entry.type === 'in' ? 'Einnahme' : category(entry.cat).name;
   toast(`${entry.note || label} ${entry.type === 'in' ? '+' : '−'}${L.formatEuro(entry.cents)} gespeichert${entry.note ? ` (${label})` : ''}`,
     () => commit({ ...state, entries: state.entries.filter((e) => e.id !== entry.id) }));
+}
+
+// ---------- Wochenrückblick ----------
+const WEEK = 'finanzapp.woche';
+/** Auf der Startseite von Sonntag bis Mittwoch, bis er angesehen wurde. */
+function weekDue() {
+  const start = reviewWeek(today());
+  return L.daysBetween(start, today()) <= 9 && getDate(WEEK) !== start && reviewOf(state, start).count > 0;
+}
+function weekCard() {
+  const start = reviewWeek(today());
+  return h('button', { class: 'card week', onclick: () => {
+    setLocal(WEEK, start);
+    const left = state.accounts.length ? L.available(state, today()).left : L.summary(state, thisMonth()).rest + L.carryInto(state, thisMonth());
+    openWeek({ state, start, categories: L.allCategories(state), outlook: { left, days: L.daysLeft(today()) } });
+    render();
+  } }, h('span', { class: 'weekfox' }, foxHead()),
+  h('span', { class: 'grow' }, h('b', {}, 'Dein Wochenrückblick'), h('span', { class: 'muted' }, `Woche ${weekLabel(reviewOf(state, start))}`)), h('span', { 'aria-hidden': 'true' }, '›'));
 }
 
 // ---------- Geldbeutel und Konten ----------

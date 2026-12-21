@@ -115,3 +115,29 @@ export function analyse(state, month, today) {
   const potential = Math.round(sum(shown.map((t) => ({ cents: t.saving }))));
   return { enough: true, count: now.length + subs.length, tips: shown, potential };
 }
+
+// ---------- Wochenrückblick ----------
+const addDays = (date, n) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10);
+const weekday = (date) => (new Date(date).getUTCDay() + 6) % 7; // Montag = 0
+
+/** Montag der Woche, die gerade besprochen wird: sonntags die laufende, sonst die letzte. */
+export const reviewWeek = (today) => addDays(today, weekday(today) === 6 ? -6 : -weekday(today) - 7);
+
+/** Woche ab `start`. Fixkosten zählen nicht mit, weil man sie nicht täglich beeinflusst. */
+export function reviewOf(state, start) {
+  const end = addDays(start, 6);
+  const within = (a, b) => state.entries.filter((e) => e.date >= a && e.date <= b);
+  const outs = within(start, end).filter((e) => e.type === 'out');
+  const days = Array.from({ length: 7 }, (_, i) => sum(outs.filter((e) => e.date === addDays(start, i))));
+  const lastStart = addDays(start, -7);
+  // Nur vergleichen, wenn die Vorwoche ganz erfasst sein kann.
+  const tracked = state.entries.some((e) => e.date <= lastStart);
+  const before = sum(within(lastStart, addDays(start, -1)).filter((e) => e.type === 'out'));
+  const byCategory = {};
+  for (const e of outs) byCategory[e.cat] = (byCategory[e.cat] || 0) + e.cents;
+  return {
+    start, end, days, total: sum(outs), count: outs.length, before: tracked && before > 0 ? before : null,
+    free: days.filter((d) => d === 0).length, biggest: outs.reduce((max, e) => (!max || e.cents > max.cents ? e : max), null),
+    ranked: Object.entries(byCategory).sort((a, b) => b[1] - a[1]), income: sum(within(start, end).filter((e) => e.type === 'in')),
+  };
+}

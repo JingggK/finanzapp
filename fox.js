@@ -1,6 +1,6 @@
 // Fino, der Sparfuchs: Vollbild-Analyse mit Sprechblase und Grafiken.
 import { h } from './dom.js';
-import { analyse, roundEuro } from './coach.js';
+import { analyse, reviewOf, roundEuro } from './coach.js';
 import { formatEuro } from './logic.js';
 
 const DIALOG = document.getElementById('analysis');
@@ -66,9 +66,11 @@ const confetti = () => h('div', { class: 'confetti', 'aria-hidden': 'true' }, Ar
   style: { left: `${(i * 37) % 100}%`, '--delay': `${(i * 83) % 700}ms`, '--turn': `${(i % 2 ? 1 : -1) * (180 + i * 25)}deg`, background: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b'][i % 5] },
 })));
 
-/** Öffnet die Analyse. `actions` verbindet die Vorschläge mit den Formularen der App. */
-export function openAnalysis({ state, month, today, monthLabel, categories, actions }) {
-  const result = analyse(state, month, today);
+/**
+ * Bühne für Fino: erst eine kurze Schnüffel-Szene, dann Seite für Seite.
+ * `makePages` bekommt { show, say, action } und liefert die Seiten als Funktionen.
+ */
+function play({ title, scan, makePages }) {
   const fox = foxPicture();
   const stage = h('div', { class: 'fx-stage' });
   const bubble = h('div', { class: 'fx-bubble', role: 'status' });
@@ -76,8 +78,7 @@ export function openAnalysis({ state, month, today, monthLabel, categories, acti
   const buttons = h('div', { class: 'fx-buttons' });
   const close = () => DIALOG.close();
   const button = (label, onclick, primary) => h('button', { class: primary ? 'btn primary' : 'btn', onclick }, label);
-
-  const action = (label, onclick) => h('button', { class: 'btn action', onclick }, label);
+  const action = (label, onclick) => h('button', { class: 'btn action', onclick: () => { close(); onclick(); } }, label);
 
   const say = (text, mood = '') => {
     stopTimers();
@@ -92,31 +93,7 @@ export function openAnalysis({ state, month, today, monthLabel, categories, acti
   };
   const show = (content, cls = '') => stage.replaceChildren(h('div', { class: `fx-card ${cls}` }, content));
 
-  const pages = result.tips.map((t) => () => {
-    show(visuals[t.kind](t));
-    say(t.text, t.kind === 'less' ? 'happy' : t.kind === 'budget' ? 'worried' : '');
-    return (t.kind === 'more') && !state.budgets[t.cat]
-      ? action('Budget setzen', () => { close(); actions.budget(t.cat, Math.max(100, Math.round(t.usual / 100) * 100)); }) : null;
-  });
-  pages.push(() => {
-    if (!result.enough) {
-      show([h('div', { class: 'fx-tokens' }, ['🧾', '🔍', '🧾'].map((e, i) => h('span', { class: 'token', style: delay(i) }, e)))]);
-      say('Hm, hier riecht es noch nach zu wenig! Trag ein paar Ausgaben mit Namen ein, zum Beispiel „döner -7“. Ab fünf Stück kann ich dir richtige Tipps geben.');
-      return null;
-    }
-    const saving = result.tips.filter((t) => t.saving >= 100);
-    if (!saving.length) {
-      show([h('span', { class: 'muted' }, 'Ergebnis'), h('strong', { class: 'big' }, 'Alles im Griff!'), confetti()]);
-      say('Ich hab wirklich überall geschnüffelt und nichts Auffälliges gefunden. Du machst das richtig gut, weiter so!', 'happy');
-      return null;
-    }
-    show([h('span', { class: 'muted' }, 'So viel könntest du im Monat sparen'), counter(result.potential, (n) => `rund ${roundEuro(n)}`),
-      h('div', { class: 'fx-list' }, saving.map((t, i) => h('div', { class: 'fx-item', style: delay(i, 200) },
-        h('span', {}, `${t.emoji} ${t.title}`), h('span', { class: 'num' }, `rund ${roundEuro(t.saving)}`)))), confetti()]);
-    say(`Mein Fazit: Da ist einiges drin! Klappt das jeden Monat, sind das im Jahr rund ${roundEuro(result.potential * 12)}. Wofür sparen wir?`, 'happy');
-    return action('Sparziel anlegen', () => { close(); actions.goal(Math.ceil((result.potential * 12) / 1000) * 1000); });
-  });
-
+  const pages = makePages({ show, say, action });
   let page = 0;
   const go = (i) => {
     page = i;
@@ -127,19 +104,114 @@ export function openAnalysis({ state, month, today, monthLabel, categories, acti
   };
 
   DIALOG.replaceChildren(
-    h('div', { class: 'fx-head' }, h('h2', { id: 'analysis-title' }, `Finos Analyse · ${monthLabel}`),
+    h('div', { class: 'fx-head' }, h('h2', { id: 'analysis-title' }, title),
       h('button', { class: 'icon', 'aria-label': 'Schließen', onclick: close }, '×')),
     stage, h('div', { class: 'fx-talk' }, h('div', { class: 'fx-fox' }, fox), bubble), h('div', { class: 'fx-foot' }, dots, buttons));
   DIALOG.showModal();
 
-  if (!result.enough) { go(0); return; }
-  // Kurze Schnüffel-Szene, dann der erste Fund.
-  const emojis = [...new Set(state.entries.filter((e) => e.type === 'out').map((e) => categories.find((c) => c.id === e.cat).emoji))].slice(0, 8);
+  if (!scan) { go(0); return; }
   show([h('div', { class: 'fx-scan', 'aria-hidden': 'true' }, h('div', { class: 'fx-ring' }),
-    emojis.map((e, i) => h('span', { style: { '--angle': `${(i / emojis.length) * 360}deg` } }, h('b', {}, e))),
-    h('div', { class: 'fx-count' }, counter(result.count, String), h('span', { class: 'muted' }, 'Ausgaben')))], 'plain');
-  say('Schnüffel, schnüffel … Ich schau mir mal an, wo dein Geld so hinläuft.');
+    scan.emojis.map((e, i) => h('span', { style: { '--angle': `${(i / scan.emojis.length) * 360}deg` } }, h('b', {}, e))),
+    h('div', { class: 'fx-count' }, counter(scan.count, String), h('span', { class: 'muted' }, scan.count === 1 ? 'Ausgabe' : 'Ausgaben')))], 'plain');
+  say(scan.text);
   fox.classList.add('scan');
   buttons.replaceChildren(button('Überspringen', () => go(0)));
   later(() => go(0), calm.matches ? 1200 : 3200);
+}
+
+/** Öffnet die Monatsanalyse. `actions` verbindet die Vorschläge mit den Formularen der App. */
+export function openAnalysis({ state, month, today, monthLabel, categories, actions }) {
+  const result = analyse(state, month, today);
+  const emojis = [...new Set(state.entries.filter((e) => e.type === 'out').map((e) => categories.find((c) => c.id === e.cat).emoji))].slice(0, 8);
+  const makePages = ({ show, say, action }) => {
+    const pages = result.tips.map((t) => () => {
+      show(visuals[t.kind](t));
+      say(t.text, t.kind === 'less' ? 'happy' : t.kind === 'budget' ? 'worried' : '');
+      return (t.kind === 'more') && !state.budgets[t.cat]
+        ? action('Budget setzen', () => { actions.budget(t.cat, Math.max(100, Math.round(t.usual / 100) * 100)); }) : null;
+    });
+    pages.push(() => {
+      if (!result.enough) {
+        show([h('div', { class: 'fx-tokens' }, ['🧾', '🔍', '🧾'].map((e, i) => h('span', { class: 'token', style: delay(i) }, e)))]);
+        say('Hm, hier riecht es noch nach zu wenig! Trag ein paar Ausgaben mit Namen ein, zum Beispiel „döner -7“. Ab fünf Stück kann ich dir richtige Tipps geben.');
+        return null;
+      }
+      const saving = result.tips.filter((t) => t.saving >= 100);
+      if (!saving.length) {
+        show([h('span', { class: 'muted' }, 'Ergebnis'), h('strong', { class: 'big' }, 'Alles im Griff!'), confetti()]);
+        say('Ich hab wirklich überall geschnüffelt und nichts Auffälliges gefunden. Du machst das richtig gut, weiter so!', 'happy');
+        return null;
+      }
+      show([h('span', { class: 'muted' }, 'So viel könntest du im Monat sparen'), counter(result.potential, (n) => `rund ${roundEuro(n)}`),
+        h('div', { class: 'fx-list' }, saving.map((t, i) => h('div', { class: 'fx-item', style: delay(i, 200) },
+          h('span', {}, `${t.emoji} ${t.title}`), h('span', { class: 'num' }, `rund ${roundEuro(t.saving)}`)))), confetti()]);
+      say(`Mein Fazit: Da ist einiges drin! Klappt das jeden Monat, sind das im Jahr rund ${roundEuro(result.potential * 12)}. Wofür sparen wir?`, 'happy');
+      return action('Sparziel anlegen', () => { actions.goal(Math.ceil((result.potential * 12) / 1000) * 1000); });
+    });
+    return pages;
+  };
+  play({
+    title: `Finos Analyse · ${monthLabel}`, makePages,
+    scan: result.enough && { count: result.count, emojis, text: 'Schnüffel, schnüffel … Ich schau mir mal an, wo dein Geld so hinläuft.' },
+  });
+}
+
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const short = (date) => `${Number(date.slice(8))}.${Number(date.slice(5, 7))}.`;
+export const weekLabel = (r) => `${short(r.start)} – ${short(r.end)}`;
+
+/** Öffnet den Wochenrückblick. `outlook`: { left, days } bis zum Monatsende. */
+export function openWeek({ state, start, categories, outlook }) {
+  const r = reviewOf(state, start);
+  const cat = (id) => categories.find((c) => c.id === id);
+  const makePages = ({ show, say }) => {
+    const pages = [];
+    if (!r.count) {
+      pages.push(() => {
+        show([h('span', { class: 'muted' }, 'Ausgaben in dieser Woche'), h('strong', { class: 'big' }, formatEuro(0)), confetti()]);
+        say('Keine einzige Ausgabe in dieser Woche! Entweder bist du ein Sparmeister, oder du hast vergessen, etwas einzutragen.', 'happy');
+      });
+    } else {
+      const max = Math.max(...r.days);
+      const top = r.days.indexOf(max);
+      const diff = r.before === null ? null : r.total - r.before;
+      pages.push(() => {
+        show([h('span', { class: 'muted' }, 'Ausgaben ohne Fixkosten'), counter(r.total, formatEuro),
+          h('div', { class: 'fx-week' }, r.days.map((d, i) => h('div', { class: i === top ? 'on' : '', role: 'img', 'aria-label': `${LONG[i]}: ${formatEuro(d)}` },
+            i === top && h('b', {}, roundEuro(d)), h('i', { style: { height: `${(d / max) * 100}px`, ...delay(i, 150) } }), h('span', {}, DAYS[i]))))]);
+        const compare = diff === null ? '' : Math.abs(diff) < 100 ? ' Das ist ungefähr so viel wie in der Woche davor.'
+          : ` Das sind ${formatEuro(Math.abs(diff))} ${diff < 0 ? 'weniger als in der Woche davor. Stark!' : 'mehr als in der Woche davor.'}`;
+        say(`Deine Woche in Zahlen: ${formatEuro(r.total)} ausgegeben.${compare} Am teuersten war der ${LONG[top]}.`, diff !== null && diff <= -100 ? 'happy' : '');
+      });
+      pages.push(() => {
+        const [id, cents] = r.ranked[0];
+        show([h('span', { class: 'muted' }, 'Wofür dein Geld wegging'), h('div', { class: 'fx-gap' }),
+          r.ranked.slice(0, 4).map(([c, n], i) => bar(`${cat(c).emoji} ${cat(c).name}`, n, cents, i, cat(c).color))]);
+        const name = r.biggest.note ? `„${r.biggest.note}“` : cat(r.biggest.cat).name;
+        say(`Am meisten ging für ${cat(id).name} drauf. ${r.count > 1 ? `Dein größter Brocken war ${name} mit ${formatEuro(r.biggest.cents)}.` : ''}${r.free >= 2 ? ` An ${r.free} Tagen hast du gar nichts ausgegeben, super!` : ''}`);
+      });
+    }
+    pages.push(() => {
+      const perDay = Math.floor(outlook.left / outlook.days);
+      const pace = Math.round(r.total / 7);
+      const rest = outlook.days === 1 ? 'heute ist der letzte Tag' : `noch ${outlook.days} Tage`;
+      if (outlook.left <= 0) {
+        show([h('span', { class: 'muted' }, 'Übrig bis Monatsende'), h('strong', { class: 'big' }, formatEuro(outlook.left))]);
+        say('Uff, für diesen Monat ist nichts mehr übrig. Schau, was bis zum Monatsende warten kann. Nächsten Monat greifen wir wieder an!', 'worried');
+        return;
+      }
+      const tight = pace > perDay;
+      const most = Math.max(pace, perDay, 1);
+      show([h('span', { class: 'muted' }, `Bis Monatsende, ${rest}`), counter(perDay, (n) => `${formatEuro(n)} pro Tag`),
+        bar('Pro Tag möglich', perDay, most, 0, '#00a888'), bar('Pro Tag ausgegeben', pace, most, 2, tight ? 'var(--over)' : '#7d748c'), !tight && confetti()]);
+      say(tight ? `Achtung, es wird knapp! Du gibst gerade ${formatEuro(pace)} am Tag aus, hast aber nur noch ${formatEuro(perDay)} pro Tag. Diese Woche lieber etwas ruhiger.`
+        : `Sieht gut aus! Du kannst bis Monatsende ${formatEuro(perDay)} am Tag ausgeben. Zuletzt waren es ${formatEuro(pace)}. Weiter so!`, tight ? 'worried' : 'happy');
+    });
+    return pages;
+  };
+  play({
+    title: `Deine Woche · ${weekLabel(r)}`, makePages,
+    scan: r.count > 0 && { count: r.count, emojis: r.ranked.slice(0, 8).map(([id]) => cat(id).emoji), text: 'Zeit für den Wochenrückblick! Mal schnüffeln, wie deine Woche so war …' },
+  });
 }
