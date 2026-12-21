@@ -1,6 +1,6 @@
 // Bei jeder Veröffentlichung die Nummer erhöhen, sonst bleibt die alte Version auf dem Handy.
 const PREFIX = 'finanzapp-';
-const CACHE = `${PREFIX}2`;
+const CACHE = `${PREFIX}3`;
 const FILES = ['./', 'style.css', 'app.js', 'logic.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(

@@ -78,18 +78,57 @@ export function summary(state, month) {
 
 export const TIP_NOTE = 'Trinkgeld';
 
-/** Eintrag aus der Schnelleingabe: Trinkgeld ist eine Einnahme, Spontanes eine Ausgabe. */
-export const quickEntry = (kind, cents, date, id) => (kind === 'tip'
-  ? { id, type: 'in', cents, cat: null, note: TIP_NOTE, date }
-  : { id, type: 'out', cents, cat: 'spontan', note: '', date });
+const isTip = (note) => note.trim().toLowerCase().startsWith(TIP_NOTE.toLowerCase());
 
-export function quickTotals(state, month) {
-  const sum = (match) => monthItems(state, month).filter(match).reduce((n, i) => n + i.cents, 0);
-  return {
-    tips: sum((i) => i.type === 'in' && i.note.trim().toLowerCase() === TIP_NOTE.toLowerCase()),
-    spontaneous: sum((i) => i.type === 'out' && i.cat === 'spontan'),
-  };
+const KEYWORDS = {
+  essen: ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland', 'bäcker', 'döner', 'pizza', 'burger', 'restaurant', 'mensa', 'kaffee', 'café', 'cafe', 'mcdonald', 'imbiss', 'eisdiele', 'essen', 'getränke'],
+  transport: ['bahn', 'ticket', 'tanken', 'tankstelle', 'taxi', 'uber', 'parken', 'benzin', 'busfahr'],
+  freizeit: ['shisha', 'kino', 'kneipe', 'club', 'party', 'konzert', 'bowling', 'cocktail', 'feiern'],
+  shopping: ['kleidung', 'schuhe', 'zara', 'h&m', 'amazon', 'zalando', 'geschenk', 'ikea'],
+  gesundheit: ['apotheke', 'arzt', 'drogerie', 'rossmann', 'friseur', 'fitness'],
+  abos: ['netflix', 'spotify', 'versicherung', 'handyvertrag'],
+  reisen: ['hotel', 'flug', 'urlaub', 'airbnb', 'hostel'],
+};
+
+/** Kategorie zu einem Namen: zuerst wie beim letzten Mal, dann nach Stichwort, sonst Spontan. */
+export function guessCategory(state, name) {
+  const n = name.toLowerCase();
+  if (!n) return 'spontan';
+  const last = state.entries.filter((e) => e.type === 'out' && e.note.toLowerCase() === n)
+    .reduce((best, e) => (!best || e.date >= best.date ? e : best), null);
+  if (last) return last.cat;
+  return Object.keys(KEYWORDS).find((cat) => KEYWORDS[cat].some((w) => n.includes(w))) ?? 'spontan';
 }
+
+/** "einkaufen -20", "20 döner" oder "trinkgeld 5" -> { name, cents, type }; null ohne gültigen Betrag. */
+export function parseQuick(text) {
+  const s = String(text).replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim();
+  const unit = '(?:€|euro|eur)?';
+  let name, sign, amount;
+  let m = s.match(new RegExp(`^(.*?)\\s*([+-]?)\\s*(\\d[\\d.,]*)\\s*${unit}$`, 'i'));
+  if (m) [, name, sign, amount] = m;
+  else {
+    m = s.match(new RegExp(`^([+-]?)\\s*(\\d[\\d.,]*)\\s*${unit}\\s+(\\D.*)$`, 'i'));
+    if (!m) return null;
+    [, sign, amount, name] = m;
+  }
+  const cents = parseAmount(amount);
+  if (!cents) return null;
+  name = name.replace(/[\s:=-]+$/, '').slice(0, 80);
+  name = name.charAt(0).toUpperCase() + name.slice(1);
+  return { name, cents, type: sign === '+' || (sign === '' && isTip(name)) ? 'in' : 'out' };
+}
+
+/** Fertiger Eintrag aus der Schnelleingabe, null ohne gültigen Betrag. */
+export function quickEntry(state, text, date, id, tip = false) {
+  const q = parseQuick(text);
+  if (!q) return null;
+  if (tip) return { id, type: 'in', cents: q.cents, cat: null, note: !q.name || isTip(q.name) ? q.name || TIP_NOTE : `${TIP_NOTE} ${q.name}`, date };
+  return { id, type: q.type, cents: q.cents, cat: q.type === 'out' ? guessCategory(state, q.name) : null, note: q.name, date };
+}
+
+export const tipTotal = (state, month) => monthItems(state, month)
+  .filter((i) => i.type === 'in' && isTip(i.note)).reduce((n, i) => n + i.cents, 0);
 
 export function budgetStatus(spent, limit) {
   if (spent > limit) return 'over';

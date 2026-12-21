@@ -82,6 +82,7 @@ const views = {
     const items = L.monthItems(state, month);
     const budgets = Object.entries(state.budgets);
     return [
+      month === thisMonth() && quickCard(),
       h('section', { class: 'card hero' },
         h('span', { class: 'muted' }, s.rest < 0 ? 'Im Minus' : 'Noch übrig'),
         h('strong', {}, L.formatEuro(s.rest)),
@@ -89,7 +90,6 @@ const views = {
         h('div', { class: 'pair' },
           h('div', {}, h('span', { class: 'muted' }, 'Einnahmen'), h('b', {}, L.formatEuro(s.income))),
           h('div', {}, h('span', { class: 'muted' }, 'Ausgaben'), h('b', {}, L.formatEuro(s.expenses))))),
-      month === thisMonth() && quickCard(),
       budgets.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Budgets'),
         budgets.map(([id, limit]) => budgetRow(category(id), s.byCategory[id] || 0, limit))),
       h('section', { class: 'card' }, h('h2', {}, 'Einträge'),
@@ -166,29 +166,31 @@ const views = {
 };
 
 function quickCard() {
-  const totals = L.quickTotals(state, month);
-  const input = h('input', { id: 'quick', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00', 'aria-label': 'Betrag in Euro' });
+  const input = h('input', {
+    id: 'quick', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 100, enterkeyhint: 'done',
+    placeholder: 'einkaufen -20', 'aria-label': 'Was und wie viel, zum Beispiel einkaufen -20',
+  });
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const save = (kind, label) => {
-    const cents = L.parseAmount(input.value);
-    if (!cents) {
-      error.textContent = AMOUNT_ERROR;
+  const save = (tip) => {
+    const entry = L.quickEntry(state, input.value, today(), uid(), tip);
+    if (!entry) {
+      error.textContent = 'Bitte mit Betrag eingeben, zum Beispiel: einkaufen -20';
       error.hidden = false;
       input.focus();
       return;
     }
-    if (commit({ ...state, entries: [...state.entries, L.quickEntry(kind, cents, today(), uid())] })) {
+    if (commit({ ...state, entries: [...state.entries, entry] })) {
       navigator.storage?.persist?.().catch(() => {});
-      toast(`${label}: ${L.formatEuro(cents)} gespeichert`);
+      const label = entry.type === 'in' ? 'Einnahme' : category(entry.cat).name;
+      toast(`${entry.note || label} ${entry.type === 'in' ? '+' : '−'}${L.formatEuro(entry.cents)} gespeichert${entry.note ? ` (${label})` : ''}`);
     }
   };
-  const button = (kind, text, label, total) => h('div', {},
-    h('button', { class: 'btn', onclick: () => save(kind, label) }, text),
-    h('span', { class: 'muted' }, `Monat: ${L.formatEuro(total)}`));
-  return h('section', { class: 'card' }, h('h2', {}, 'Schnell eintragen'), input, error,
+  return h('form', { class: 'card', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(false); } },
+    h('h2', {}, 'Schnell eintragen'), input, error,
     h('div', { class: 'quick' },
-      button('tip', '💶 + Trinkgeld', 'Trinkgeld', totals.tips),
-      button('spontaneous', '⚡ − Spontan', 'Spontane Ausgabe', totals.spontaneous)));
+      h('button', { class: 'btn primary' }, 'Eintragen'),
+      h('button', { type: 'button', class: 'btn', onclick: () => save(true) }, '💶 Trinkgeld')),
+    h('span', { class: 'muted' }, `Trinkgeld diesen Monat: ${L.formatEuro(L.tipTotal(state, month))}`));
 }
 
 function budgetRow(c, spent, limit) {
