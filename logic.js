@@ -9,6 +9,7 @@ export const CATEGORIES = [
   { id: 'gesundheit', name: 'Gesundheit', emoji: '💊', color: '#0aac23' },
   { id: 'abos', name: 'Abos & Versicherung', emoji: '📄', color: '#9887ef' },
   { id: 'reisen', name: 'Reisen', emoji: '✈️', color: '#eb6263' },
+  { id: 'spontan', name: 'Spontan', emoji: '⚡', color: '#8a8a8a' },
   { id: 'sonstiges', name: 'Sonstiges', emoji: '📦', color: '#8a8a8a' },
 ];
 const CUSTOM_COLOR = '#8a8a8a';
@@ -73,6 +74,21 @@ export function summary(state, month) {
   }
   out.rest = out.income - out.expenses;
   return out;
+}
+
+export const TIP_NOTE = 'Trinkgeld';
+
+/** Eintrag aus der Schnelleingabe: Trinkgeld ist eine Einnahme, Spontanes eine Ausgabe. */
+export const quickEntry = (kind, cents, date, id) => (kind === 'tip'
+  ? { id, type: 'in', cents, cat: null, note: TIP_NOTE, date }
+  : { id, type: 'out', cents, cat: 'spontan', note: '', date });
+
+export function quickTotals(state, month) {
+  const sum = (match) => monthItems(state, month).filter(match).reduce((n, i) => n + i.cents, 0);
+  return {
+    tips: sum((i) => i.type === 'in' && i.note.trim().toLowerCase() === TIP_NOTE.toLowerCase()),
+    spontaneous: sum((i) => i.type === 'out' && i.cat === 'spontan'),
+  };
 }
 
 export function budgetStatus(spent, limit) {
