@@ -247,6 +247,29 @@ const KEYWORDS = {
   reisen: ['hotel', 'flug', 'urlaub', 'airbnb', 'hostel'],
 };
 
+// Passende Bilder zu bekannten Namen. Bewusst Emojis statt Firmenlogos: Logos sind geschützte Marken.
+const PICTURES = [
+  ['📱', ['telekom', 'vodafone', 'o2', '1&1', 'congstar', 'handy', 'aldi talk', 'internet', 'wlan']],
+  ['💶', ['trinkgeld', 'tg']], ['💼', ['gehalt', 'lohn']],
+  ['🛒', ['einkauf', 'supermarkt', 'rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland', 'norma', 'getränke']],
+  ['🧴', ['dm', 'rossmann', 'drogerie', 'müller']], ['💊', ['apotheke', 'arzt']], ['💇', ['friseur', 'barber']],
+  ['💨', ['shisha']], ['🍺', ['bar', 'kneipe', 'bier', 'club']], ['🍸', ['cocktail']], ['🎉', ['party', 'feiern']],
+  ['🥙', ['döner', 'dürüm', 'kebab']], ['🍕', ['pizza']], ['🍔', ['burger', 'mcdonald', 'mcces', 'kfc']], ['☕', ['kaffee', 'café', 'cafe', 'starbucks']],
+  ['🥐', ['bäcker']], ['🍽️', ['restaurant', 'essen gehen', 'imbiss', 'mensa', 'lieferando', 'wolt']], ['🍦', ['eis']],
+  ['⛽', ['tanken', 'tankstelle', 'benzin', 'shell', 'aral', 'esso']], ['🚆', ['bahn', 'db', 'ticket', 'deutschlandticket', 'zug', 'bus']], ['🚕', ['taxi', 'uber', 'bolt']], ['🅿️', ['parken']],
+  ['🚗', ['auto', 'kfz', 'werkstatt']], ['🎬', ['netflix', 'disney', 'prime video', 'kino', 'sky', 'dazn']], ['🎵', ['spotify', 'musik', 'konzert']],
+  ['🎮', ['playstation', 'xbox', 'steam', 'nintendo', 'gaming']], ['📦', ['amazon', 'paket']], ['👕', ['kleidung', 'zara', 'h&m', 'zalando', 'primark']], ['👟', ['schuhe', 'nike', 'adidas']],
+  ['🎁', ['geschenk']], ['🛋️', ['ikea', 'möbel']], ['🏠', ['miete', 'wohnung', 'nebenkosten']], ['⚡', ['strom', 'gas', 'heizung']], ['🛡️', ['versicherung', 'haftpflicht']],
+  ['🏋️', ['fitness', 'gym', 'mcfit', 'studio']], ['✈️', ['flug', 'urlaub', 'reise']], ['🏨', ['hotel', 'airbnb', 'hostel']], ['🎳', ['bowling']],
+  ['💳', ['paypal', 'klarna', 'kredit', 'rate']], ['🏦', ['bank', 'sparkasse', 'revolut', 'gebühr']], ['📺', ['rundfunk', 'gez']], ['🚬', ['zigaretten', 'tabak', 'vape']],
+];
+/** Bild zu einem Eintrag: passend zum Namen, sonst null (dann nimmt die App das Kategorie-Bild). */
+export function pictureFor(note) {
+  const n = ` ${String(note).toLowerCase()} `;
+  for (const [pic, words] of PICTURES) if (words.some((w) => (w.length <= 3 ? new RegExp(`(^|[^a-zäöüß])${w.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&')}($|[^a-zäöüß])`).test(n) : n.includes(w)))) return pic;
+  return null;
+}
+
 /** Kategorie zu einem Namen: zuerst wie beim letzten Mal, dann nach Stichwort, sonst Spontan. */
 export function guessCategory(state, name) {
   const n = name.toLowerCase();

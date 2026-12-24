@@ -393,3 +393,22 @@ dialog .fx-week b { font-size: 12px; }
 .tiphint .muted { font-size: 12px; font-weight: 400; }
 .tiphint b { flex: none; font-size: 16px; }
 .tiphint + .pair { margin-top: 10px; }
+
+/* Einträge nach Kategorie */
+details.group { border-radius: 14px; margin: 6px 0; background: color-mix(in srgb, var(--ink, #fff) 4%, transparent); overflow: hidden; }
+details.group > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; min-height: 52px; }
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary .grow { display: flex; flex-direction: column; min-width: 0; }
+details.group > summary .grow > span:first-child { font-weight: 600; }
+details.group > summary .arrow { font-size: 22px; line-height: 1; color: var(--muted); transition: transform .2s ease; }
+details.group[open] > summary .arrow { transform: rotate(90deg); }
+details.group > .row { padding-left: 20px; }
+details.group[open] > .row { animation: groupIn .2s ease both; }
+@keyframes groupIn { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { details.group > summary .arrow, details.group[open] > .row { transition: none; animation: none; } }
+details.group > summary .grow { flex: 1; }
+details.group > summary .num { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+details.group > summary .emoji { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 14px; font-size: 22px; background: color-mix(in srgb, var(--tint, #8a8a8a) 32%, var(--card)); }
+details.group > summary .grow > span { display: block; }
+details.group > .row .emoji { width: 38px; height: 38px; font-size: 19px; border-radius: 12px; }
+details.group[open] { padding-bottom: 4px; }

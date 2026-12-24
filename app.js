@@ -68,7 +68,7 @@ const isActive = (r) => !r.to || r.to >= thisMonth();
 function itemRow(i, detail, onclick) {
   const c = i.type === 'in' ? { name: 'Einnahme', emoji: '💶', color: '#0aac23' } : category(i.cat);
   return h('button', { class: 'row', onclick },
-    h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': c.color } }, c.emoji),
+    h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': c.color } }, L.pictureFor(i.note) || c.emoji),
     h('span', { class: 'grow' }, h('span', {}, i.note || c.name), h('span', { class: 'muted' }, detail(c))),
     h('span', { class: 'num' }, (i.type === 'in' ? '+' : '−') + L.formatEuro(i.cents)));
 }
@@ -114,8 +114,7 @@ const views = {
         budgets.map(([id, limit]) => budgetRow(category(id), s.byCategory[id] || 0, limit))),
       h('section', { class: 'card' }, h('div', { class: 'cardhead' }, h('h2', {}, 'Einträge'), h('button', { class: 'chipbtn', onclick: openSearch }, '🔍 Suchen')),
         items.length
-          ? items.flatMap((i, k) => [i.date !== items[k - 1]?.date && dayHead(i.date, items), itemRow(i, (c) => [i.note && c.name, accountName(i.account), i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · ') || 'Ohne Notiz',
-            () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id))))])
+          ? groupedEntries(items)
           : h('p', { class: 'muted' }, 'Noch nichts eingetragen. Tippe unten auf +, um zu starten.')),
     ];
   },
@@ -476,7 +475,7 @@ function tipHint() {
   if (!state.entries.some((e) => e.type === 'in' && L.isTip(e.note))) return null;
   const f = tipForecast(state, today());
   return h('button', { class: 'tiphint', onclick: openTips }, h('span', { 'aria-hidden': 'true' }, '💶'),
-    h('span', { class: 'grow' }, h('span', {}, 'Trinkgeld nächste Woche'), h('span', { class: 'muted' }, f.ready ? 'Prognose, nicht eingerechnet' : 'Fino sammelt noch Daten')),
+    h('span', { class: 'grow' }, h('span', {}, 'Trinkgeld nächste Woche'), h('span', { class: 'muted' }, f.ready ? 'Vorsichtig geschätzt, nicht eingerechnet' : 'Fino sammelt noch Daten')),
     h('b', {}, f.ready ? `ca. ${roundEuro(f.week.value)} ›` : '›'));
 }
 
@@ -495,15 +494,15 @@ function openTips() {
     const best = f.expected.indexOf(Math.max(...f.expected));
     const clear = f.weeks >= 3 && f.expected[best] > 1.3 * (f.expected.reduce((n, x) => n + x, 0) / 7);
     fillSheet(head,
-      h('div', { class: 'purse tips' }, h('span', {}, `${at(thisMonth()).toLocaleDateString('de-DE', { month: 'long' })} insgesamt`), h('strong', {}, `rund ${roundEuro(f.month.value)}`), h('span', {}, range(f.month))),
+      h('div', { class: 'purse tips' }, h('span', {}, `${at(thisMonth()).toLocaleDateString('de-DE', { month: 'long' })} insgesamt`), h('strong', {}, `ca. ${roundEuro(f.month.value)}`), h('span', {}, range(f.month))),
       h('div', { class: 'barrow' }, h('div', { class: 'meter gold' }, h('i', { style: { width: `${f.month.value ? Math.min(100, (f.received / f.month.value) * 100) : 0}%` } })),
         h('span', { class: 'muted' }, `Schon bekommen: ${L.formatEuro(f.received)}`)),
-      h('div', { class: 'nextweek' }, h('span', { class: 'muted' }, `Nächste Woche, ${short(f.week.start)} – ${short(f.week.end)}`), h('strong', {}, `rund ${roundEuro(f.week.value)}`), h('span', { class: 'muted' }, range(f.week))),
+      h('div', { class: 'nextweek' }, h('span', { class: 'muted' }, `Nächste Woche, ${short(f.week.start)} – ${short(f.week.end)}`), h('strong', {}, `ca. ${roundEuro(f.week.value)}`), h('span', { class: 'muted' }, range(f.week))),
       h('h2', {}, 'Deine Wochentage'),
       h('div', { class: 'fx-week' }, f.expected.map((c, i) => h('div', { class: clear && i === best ? 'on' : '', role: 'img', 'aria-label': `${LONG[i]}: im Schnitt ${roundEuro(c)}` },
         h('b', {}, roundEuro(c)), h('i', { style: { height: `${(c / max) * 90}px` } }), h('span', {}, DAYS[i])))),
       clear && h('p', {}, `🦊 Am meisten bekommst du ${LONG[best].toLowerCase()}s.`),
-      h('p', { class: 'muted' }, `${f.rough ? 'Noch eine grobe Schätzung, sie wird mit jeder Woche genauer. ' : ''}Berechnet aus ${f.tipDays} Tagen mit Trinkgeld, höchstens aus den letzten 12 Wochen. Tage ohne Eintrag gelten als frei. Die Prognose zählt nicht zu deinem Geld, erst was du wirklich einträgst.`));
+      h('p', { class: 'muted' }, `${f.rough ? 'Noch eine grobe Schätzung, sie wird mit jeder Woche genauer. ' : ''}Berechnet aus ${f.tipDays} Tagen mit Trinkgeld, höchstens aus den letzten 12 Wochen. Tage ohne Eintrag gelten als frei. Fino schätzt bewusst vorsichtig: Den Betrag erreichst du in etwa 8 von 10 Wochen, besonders hohe Einzeltage zählen nur gedämpft. Die Prognose zählt nicht zu deinem Geld, erst was du wirklich einträgst.`));
   }
   if (!SHEET.open) SHEET.showModal();
   SHEET.scrollTop = 0;
@@ -553,11 +552,31 @@ function budgetRow(c, spent, limit) {
     h('span', { class: 'muted' }, text));
 }
 
-/** Tagesüberschrift mit der Summe der Ausgaben dieses Tages. */
-function dayHead(date, items) {
-  const outs = items.filter((i) => i.date === date && i.type === 'out');
-  const ago = L.daysBetween(date, today());
-  return h('div', { class: 'day' }, h('span', {}, ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : dayName(date)), outs.length > 1 && h('span', {}, `−${L.formatEuro(outs.reduce((n, i) => n + i.cents, 0))}`));
+/** Einträge nach Kategorie, jede Gruppe mit Pfeil aufklappbar. Offene Gruppen bleiben offen. */
+const openGroups = new Set();
+function groupedEntries(items) {
+  const groups = new Map();
+  for (const i of items) {
+    const key = i.type === 'in' ? (L.isTip(i.note) ? '_tip' : '_in') : i.cat;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  const look = (key) => (key === '_tip' ? { name: 'Trinkgeld', emoji: '💶', color: '#0aac23' } : key === '_in' ? { name: 'Einnahmen', emoji: '💼', color: '#0aac23' } : category(key));
+  const when = (d) => { const ago = L.daysBetween(d, today()); return ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : dayName(d); };
+  return [...groups].sort(([a, x], [b, y]) => (a[0] === '_') - (b[0] === '_') || y.reduce((n, i) => n + i.cents, 0) - x.reduce((n, i) => n + i.cents, 0))
+    .map(([key, list]) => {
+      const c = look(key);
+      const total = list.reduce((n, i) => n + i.cents, 0);
+      const box = h('details', { class: 'group', open: openGroups.has(key), ontoggle: () => (box.open ? openGroups.add(key) : openGroups.delete(key)) },
+        h('summary', {},
+          h('span', { class: 'emoji', 'aria-hidden': 'true', style: { '--tint': c.color } }, c.emoji),
+          h('span', { class: 'grow' }, h('span', {}, c.name), h('span', { class: 'muted' }, `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}`)),
+          h('span', { class: 'num' }, (key[0] === '_' ? '+' : '−') + L.formatEuro(total)),
+          h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›')),
+        list.map((i) => itemRow(i, () => [when(i.date), accountName(i.account), i.recurring && '🔁\u00a0Fix'].filter(Boolean).join(' · '),
+          () => (i.recurring ? editRecurring(i.id) : openForm(state.entries.find((e) => e.id === i.id))))));
+      return box;
+    });
 }
 
 /** Anteil, der von den Einnahmen noch übrig ist. */

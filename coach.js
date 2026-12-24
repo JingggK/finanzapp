@@ -159,21 +159,30 @@ export function tipForecast(state, today) {
   if (weeks < 1 || tipDays < 3) return { ready: false, received, needDays: Math.max(0, 3 - tipDays), needSpan: Math.max(0, 7 - span) };
 
   const start = addDays(end, 1 - weeks * 7);
-  const daily = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((date) => ({ day: weekday(date), cents: sum(tips.filter((e) => e.date === date)) }));
+  const raw = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((date) => ({ day: weekday(date), cents: sum(tips.filter((e) => e.date === date)) }));
+  // Einzelne Ausreißer-Tage (z. B. ein Sammeleintrag) zählen höchstens doppelt so viel wie ein typischer Trinkgeld-Tag.
+  const paid = raw.map((d) => d.cents).filter((c) => c > 0).sort((a, b) => a - b);
+  const cap = 2 * paid[Math.floor((paid.length - 1) / 2)];
+  const daily = raw.map((d) => ({ ...d, cents: Math.min(d.cents, cap) }));
   const overall = daily.reduce((n, d) => n + d.cents, 0) / daily.length;
   // Wochentage mit wenig Daten werden zum Gesamtschnitt hingezogen.
   const expected = Array.from({ length: 7 }, (_, day) => (daily.filter((d) => d.day === day).reduce((n, d) => n + d.cents, 0) + 2 * overall) / (weeks + 2));
   const variance = daily.reduce((n, d) => n + (d.cents - expected[d.day]) ** 2, 0) / Math.max(1, daily.length - 1);
   const guess = (from, days, base = 0) => {
     const mid = Array.from({ length: days }, (_, i) => expected[weekday(addDays(from, i))]).reduce((n, x) => n + x, 0);
-    const spread = 1.28 * Math.sqrt(variance * days * (1 + days / daily.length)); // etwa 8 von 10 Fällen
-    return { value: Math.round(base + mid), low: Math.round(base + Math.max(0, mid - spread)), high: Math.round(base + mid + spread) };
+    const sigma = Math.sqrt(variance * days * (1 + days / daily.length));
+    const spread = 1.28 * sigma; // etwa 8 von 10 Fällen
+    // Vorsichtig: ein Wert, den man in etwa 8 von 10 Fällen erreicht, bei wenig Daten noch etwas niedriger.
+    const careful = Math.max(0, mid - 0.84 * sigma) * (rough ? 0.8 : 1);
+    const low = Math.max(0, mid - spread);
+    return { value: Math.round(base + Math.max(low, careful)), low: Math.round(base + low), high: Math.round(base + mid + spread) };
   };
+  const rough = weeks < 4 || tipDays < 8;
   const from = addDays(end, 1);
   const left = daysLeft(today) - (end === today ? 1 : 0);
   const nextMonday = addDays(today, 7 - weekday(today));
   return {
-    ready: true, received, weeks, tipDays, expected, rough: weeks < 4 || tipDays < 8,
+    ready: true, received, weeks, tipDays, expected, rough,
     month: guess(from, left, received), week: { start: nextMonday, end: addDays(nextMonday, 6), ...guess(nextMonday, 7) },
   };
 }
